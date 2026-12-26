@@ -56,8 +56,20 @@ def test_window_shows_all_three_senses(app, tmp_path):
     app.processEvents()
     shot = window.grab()
     assert shot.width() >= 1200 and shot.height() >= 700
-    assert window.transcript._count == 1
+    assert len(window.transcript._lines) == 1
     assert window.screen.tree.topLevelItemCount() == 1
+    window.close()
+
+
+def test_the_second_pass_replaces_only_the_last_line(app, tmp_path):
+    window = MainWindow(Settings(home=tmp_path), Text("en"), autostart=False)
+    window.transcript.add_final("ما حب أن أنا حسن", "ar", 2.0)
+    window.transcript.add_final("هذه أول جملة", "ar", 1.5)
+    window.transcript.replace_last("هذه أول جملة يسمعها")
+    lines = window.transcript._lines
+    assert lines[0]["text"] == "ما حب أن أنا حسن", "the earlier line must not change"
+    assert lines[1]["text"] == "هذه أول جملة يسمعها"
+    assert lines[1]["revised"] is True
     window.close()
 
 

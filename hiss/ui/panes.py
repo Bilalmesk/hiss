@@ -132,7 +132,7 @@ class TranscriptPane(Pane):
         self._meta.setObjectName("meta")
         self._meta.setFont(theme.latin_font(11))
         self.body.addWidget(self._meta, 0)
-        self._count = 0
+        self._lines: list[dict] = []
 
     def set_level(self, value: float) -> None:
         self._level.set_level(value)
@@ -145,24 +145,43 @@ class TranscriptPane(Pane):
         self.partial.setText(value)
 
     def add_final(self, value: str, language: str, audio_seconds: float = 0.0) -> None:
-        self._count += 1
-        arabic = is_arabic(value)
-        direction = "rtl" if arabic else "ltr"
-        family = "Noto Sans Arabic, Segoe UI, sans-serif" if arabic else "Segoe UI, Inter, sans-serif"
-        tag = (language or "").upper()
-        if audio_seconds:
-            tag += f" · {audio_seconds:.1f}s"
-        block = (
-            f'<div dir="{direction}" style="margin: 0 0 4px 0; font-family: {family}; '
-            f'font-size: 19px; line-height: 160%; color: {theme.TEXT.name()};">'
-            f"{html.escape(value)}</div>"
-            f'<div dir="{direction}" style="margin: 0 0 14px 0; font-size: 10px; '
-            f'color: {theme.MUTED.name()};">{html.escape(tag)}</div>'
-        )
-        self.view.append(block)
-        self.view.verticalScrollBar().setValue(self.view.verticalScrollBar().maximum())
+        self._lines.append({"text": value, "lang": language, "seconds": audio_seconds, "revised": False})
         self.partial.setText("")
-        self._meta.setText(f"{self._count} {self.text['words']}" if self._count != 1 else f"1 {self.text['word']}")
+        self._render()
+
+    def replace_last(self, value: str) -> None:
+        """The second pass corrects the line it already showed, and only that one.
+
+        Everything above stays exactly as it was, so the transcript does not
+        jump around while he is reading it.
+        """
+        if not self._lines:
+            return
+        self._lines[-1] = {**self._lines[-1], "text": value, "revised": True}
+        self._render()
+
+    def _render(self) -> None:
+        blocks = []
+        for line in self._lines:
+            arabic = is_arabic(line["text"])
+            direction = "rtl" if arabic else "ltr"
+            family = "Noto Sans Arabic, Segoe UI, sans-serif" if arabic else "Segoe UI, Inter, sans-serif"
+            tag = (line["lang"] or "").upper()
+            if line.get("seconds"):
+                tag += f" · {line['seconds']:.1f}s"
+            if line.get("revised"):
+                tag += " · corrected"
+            blocks.append(
+                f'<div dir="{direction}" style="margin: 0 0 4px 0; font-family: {family}; '
+                f'font-size: 19px; line-height: 160%; color: {theme.TEXT.name()};">'
+                f"{html.escape(line['text'])}</div>"
+                f'<div dir="{direction}" style="margin: 0 0 14px 0; font-size: 10px; '
+                f'color: {theme.MUTED.name()};">{html.escape(tag)}</div>'
+            )
+        self.view.setHtml("".join(blocks))
+        self.view.verticalScrollBar().setValue(self.view.verticalScrollBar().maximum())
+        count = len(self._lines)
+        self._meta.setText(f"{count} {self.text['words']}" if count != 1 else f"1 {self.text['word']}")
 
 
 class ScreenPane(Pane):

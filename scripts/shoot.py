@@ -31,7 +31,7 @@ def main() -> int:
     parser.add_argument("--after", type=float, default=14.0, help="seconds to let the senses run")
     parser.add_argument("--size", default="1320x820")
     known, rest = parser.parse_known_args()
-    settings = parse_args(rest)
+    settings, _store, _explicit = parse_args(rest)
     width, height = (int(value) for value in known.size.split("x"))
 
     app = QApplication(sys.argv[:1])

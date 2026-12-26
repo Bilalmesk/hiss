@@ -185,6 +185,7 @@ class MainWindow(QMainWindow):
         ears.state.connect(self.transcript.set_state)
         ears.partial.connect(self.transcript.set_partial)
         ears.final.connect(self.transcript.add_final)
+        ears.revised.connect(self.transcript.replace_last)
         ears.failed.connect(self._on_ears_failed)
         self._spawn(ears)
 

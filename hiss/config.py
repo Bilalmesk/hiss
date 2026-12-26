@@ -30,6 +30,8 @@ class Settings:
     mic: str = "default"           # device name/index, or a path to an audio file
     asr_model: str = "base"        # tiny | base | small | medium | large-v3 | cohere-nano
     engine: str = "auto"           # auto | whisper | midad
+    two_pass: bool = True          # live line on the fast model, corrected after
+    partial_model: str = "base"    # the model behind the live line
     asr_language: str | None = None  # None lets Whisper decide, "ar"/"en" pin it
     asr_compute: str = "auto"      # auto | int8 | float16 | float32
     vad_start: float = 0.50        # speech starts above this probability

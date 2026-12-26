@@ -22,6 +22,7 @@ from ..config import Settings
 from ..engines import CATALOG, CohereEngine, engine_available, ensure_model, initial_prompt_for
 from ..models import ensure
 from ..screen import reader
+from ..names import correct as correct_names
 from ..wake import WakeWord
 from ..vision.camera import Camera
 from ..vision.detector import Detector
@@ -37,6 +38,7 @@ class EarsWorker(QObject):
     state = Signal(str)
     partial = Signal(str, str)
     final = Signal(str, str, float)
+    revised = Signal(str)
     failed = Signal(str)
 
     def __init__(self, settings: Settings):
@@ -46,9 +48,12 @@ class EarsWorker(QObject):
         self._pipeline: EarsPipeline | None = None
         self._wake = WakeWord() if settings.wake else None
 
-    def _engine(self):
+    def _engine(self, role: str = "fast"):
         """The engine the chosen model needs, and never a silent substitution."""
-        choice = CATALOG.get(self.settings.asr_model)
+        model = self.settings.asr_model
+        if role == "fast" and self.settings.two_pass and self.settings.partial_model:
+            model = self.settings.partial_model
+        choice = CATALOG.get(model)
         wanted = self.settings.engine
         if wanted == "auto" and choice is not None:
             wanted = choice.engine
@@ -65,18 +70,35 @@ class EarsWorker(QObject):
                 )
             self.failed.emit(f"{detail}. Falling back to whisper, which is not as good on Arabic.")
         return Whisper(
-            model_size=self.settings.asr_model,
+            model_size=model,
             compute=self.settings.asr_compute,
             language=self.settings.asr_language,
             initial_prompt=initial_prompt_for(self.settings.asr_language, self._hotwords()),
         )
+
+    def _accurate_engine(self, fast):
+        """The second pass: the chosen model, if it is not the one already running."""
+        if not self.settings.two_pass:
+            return None
+        try:
+            engine = self._engine(role="accurate")
+        except Exception:
+            return None
+        if engine is None or engine is fast:
+            return None
+        return engine
 
     def _heard(self, heard) -> None:
         """Only sentences that start with the name reach the transcript."""
         if self._wake is not None and not self._wake.hears_name(heard.text):
             self.state.emit("listening")
             return
-        self.final.emit(heard.text, heard.language, heard.audio_seconds)
+        text, _ = correct_names(heard.text)
+        self.final.emit(text, heard.language, heard.audio_seconds)
+
+    def _revised(self, text: str) -> None:
+        text, _ = correct_names(text)
+        self.revised.emit(text)
 
     def _hotwords(self) -> list[str]:
         path = self.settings.hotwords_file or str(Path(__file__).resolve().parent.parent / "hotwords.txt")
@@ -93,10 +115,13 @@ class EarsWorker(QObject):
                 on_state=self.state.emit,
                 on_partial=lambda text, language: self.partial.emit(text, language),
                 on_final=self._heard,
+                on_revise=self._revised,
                 on_error=self.failed.emit,
             )
             pipeline = EarsPipeline(vad, asr, self.settings, sink)
-            pipeline.executor = AsyncTranscriber(asr, sink, clean=pipeline._clean)
+            pipeline.executor = AsyncTranscriber(
+                asr, sink, clean=pipeline._clean, accurate=self._accurate_engine(asr)
+            )
             self._pipeline = pipeline
             self._ears = Ears(source, pipeline)
             self._ears.run()

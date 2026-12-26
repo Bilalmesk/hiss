@@ -35,6 +35,7 @@ class Sink:
     on_state: object = None
     on_partial: object = None
     on_final: object = None
+    on_revise: object = None
     on_error: object = None
 
     def level(self, value: float) -> None:
@@ -52,6 +53,10 @@ class Sink:
     def final(self, heard: Heard) -> None:
         if self.on_final:
             self.on_final(heard)
+
+    def revise(self, text: str) -> None:
+        if self.on_revise:
+            self.on_revise(text)
 
     def error(self, message: str) -> None:
         if self.on_error:
@@ -225,8 +230,9 @@ class AsyncTranscriber:
     old guesses are dropped instead of piling up.
     """
 
-    def __init__(self, asr, sink: Sink, clean=None, on_cost=None):
+    def __init__(self, asr, sink: Sink, clean=None, on_cost=None, accurate=None):
         self.asr = asr
+        self.accurate = accurate if accurate is not None and accurate is not asr else None
         self.sink = sink
         self.clean = clean or (lambda text: text)
         self.on_cost = on_cost
@@ -244,6 +250,29 @@ class AsyncTranscriber:
 
     def final(self, audio: np.ndarray) -> None:
         self._finals.put(np.asarray(audio, dtype=np.float32).copy())
+
+    def _second_pass(self, audio: np.ndarray, first: str) -> None:
+        """Re-run the finished sentence through the accurate engine.
+
+        The line has already appeared, so this only ever replaces it. If the
+        accurate engine is missing, slow, or returns something that cannot be a
+        sentence, the first pass stands: a correction must never empty a line
+        that was right.
+        """
+        if self.accurate is None:
+            return
+        try:
+            better = self.accurate.transcribe(audio)
+        except Exception:
+            return
+        text = self.clean(better.text)
+        if not text:
+            return
+        if len(text) < max(1, int(0.5 * len(first))):
+            return
+        if text == first:
+            return
+        self.sink.revise(text)
 
     def stop(self) -> None:
         self._stop = True
@@ -282,6 +311,7 @@ class AsyncTranscriber:
                             transcribe_seconds=result.seconds,
                         )
                     )
+                    self._second_pass(audio, text)
                 self.sink.state("listening")
             elif text:
                 self.sink.partial(text, result.language)
