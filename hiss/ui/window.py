@@ -1,0 +1,168 @@
+"""One window, three senses, and nothing that needs the internet."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QThread, Qt, QTimer
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..config import APP_NAME, APP_NAME_AR, Settings
+from ..screen import reader
+from . import theme
+from .panes import RoomPane, ScreenPane, TranscriptPane
+from .strings import Text
+from .workers import EarsWorker, RoomWorker, ScreenWorker
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, settings: Settings, text: Text, autostart: bool = True):
+        super().__init__()
+        self.settings = settings
+        self.text = text
+        self.setWindowTitle(f"{APP_NAME} · {APP_NAME_AR}")
+        self.resize(1320, 820)
+        self.setMinimumSize(980, 640)
+
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(18, 16, 18, 12)
+        layout.setSpacing(12)
+        layout.addLayout(self._build_header())
+
+        self.transcript = TranscriptPane(text)
+        self.screen = ScreenPane(text)
+        self.room = RoomPane(text)
+
+        right = QSplitter(Qt.Orientation.Vertical)
+        right.setChildrenCollapsible(False)
+        right.setHandleWidth(12)
+        right.addWidget(self.screen)
+        right.addWidget(self.room)
+        right.setSizes([380, 380])
+
+        columns = QSplitter(Qt.Orientation.Horizontal)
+        columns.setChildrenCollapsible(False)
+        columns.setHandleWidth(12)
+        columns.addWidget(self.transcript)
+        columns.addWidget(right)
+        columns.setSizes([560, 700])
+        layout.addWidget(columns, 1)
+        layout.addLayout(self._build_footer())
+        self.setCentralWidget(root)
+
+        self._threads: list[QThread] = []
+        self._workers = []
+        if autostart:
+            self._start_senses()
+
+    # -- chrome -----------------------------------------------------------
+
+    def _build_header(self) -> QHBoxLayout:
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        name = QLabel(APP_NAME)
+        name.setFont(theme.latin_font(24, QFont.Weight.Bold))
+        arabic = QLabel(APP_NAME_AR)
+        arabic.setFont(theme.arabic_font(24, QFont.Weight.DemiBold))
+        arabic.setStyleSheet(f"color: {theme.ACCENT.name()};")
+        tagline = QLabel("ears · eyes · your machine")
+        tagline.setObjectName("meta")
+        tagline.setFont(theme.latin_font(12))
+        header.addWidget(name)
+        header.addWidget(arabic)
+        header.addSpacing(6)
+        header.addWidget(tagline)
+        header.addStretch(1)
+        local = QLabel(f"● {self.text['local']}")
+        local.setFont(theme.latin_font(11, QFont.Weight.DemiBold))
+        local.setStyleSheet(f"color: {theme.ACCENT.name()};")
+        header.addWidget(local)
+        return header
+
+    def _build_footer(self) -> QHBoxLayout:
+        footer = QHBoxLayout()
+        self._footer = QLabel(
+            f"{self.settings.mic} · {self.settings.camera} · whisper-{self.settings.asr_model} · "
+            f"screen: {reader.backend_name()}"
+        )
+        self._footer.setObjectName("meta")
+        self._footer.setFont(theme.latin_font(11))
+        footer.addWidget(self._footer)
+        footer.addStretch(1)
+        self._clock = QLabel("")
+        self._clock.setObjectName("meta")
+        self._clock.setFont(theme.mono_font(11))
+        footer.addWidget(self._clock)
+        timer = QTimer(self)
+        timer.timeout.connect(self._tick)
+        timer.start(1000)
+        self._t0 = __import__("time").monotonic()
+        return footer
+
+    def _tick(self) -> None:
+        import time
+
+        elapsed = int(time.monotonic() - self._t0)
+        self._clock.setText(f"{elapsed // 60:02d}:{elapsed % 60:02d}")
+
+    # -- the senses -------------------------------------------------------
+
+    def _spawn(self, worker) -> None:
+        thread = QThread(self)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        thread.start()
+        self._threads.append(thread)
+        self._workers.append(worker)
+
+    def _start_senses(self) -> None:
+        ears = EarsWorker(self.settings)
+        ears.level.connect(self.transcript.set_level)
+        ears.state.connect(self.transcript.set_state)
+        ears.partial.connect(self.transcript.set_partial)
+        ears.final.connect(self.transcript.add_final)
+        ears.failed.connect(self._on_ears_failed)
+        self._spawn(ears)
+
+        room = RoomWorker(self.settings)
+        room.frame.connect(self.room.set_frame)
+        room.stats.connect(self.room.set_stats)
+        room.failed.connect(self._on_room_failed)
+        self._spawn(room)
+
+        if self.settings.screen != "off":
+            screen = ScreenWorker(self.settings)
+            screen.snapshot.connect(self.screen.set_snapshot)
+            screen.failed.connect(lambda message: self.screen.set_snapshot(_error_snapshot(message)))
+            self._spawn(screen)
+
+    def _on_ears_failed(self, message: str) -> None:
+        self.transcript.set_state("error")
+        self.transcript.partial.setText(message)
+
+    def _on_room_failed(self, message: str) -> None:
+        self.room.set_note(message)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        for worker in self._workers:
+            try:
+                worker.stop()
+            except Exception:
+                pass
+        for thread in self._threads:
+            thread.quit()
+            thread.wait(2500)
+        super().closeEvent(event)
+
+
+def _error_snapshot(message: str):
+    from ..screen.tree import Snapshot
+
+    return Snapshot(backend="error", note=message)

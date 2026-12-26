@@ -1,0 +1,161 @@
+"""The three loops, each on its own thread, each reporting through signals.
+
+Nothing here draws anything. The window owns the widgets; these own the work,
+so a slow transcription or a heavy frame never freezes the interface. That is
+the difference between a demo and something you leave open.
+"""
+
+from __future__ import annotations
+
+import time
+
+import numpy as np
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QImage
+
+from ..audio.asr import Whisper
+from ..audio.capture import open_source
+from ..audio.ears import AsyncTranscriber, Ears, EarsPipeline, Sink
+from ..audio.vad import SileroVad
+from ..config import Settings
+from ..models import ensure
+from ..screen import reader
+from ..vision.camera import Camera
+from ..vision.detector import Detector
+
+
+def to_qimage(frame: np.ndarray) -> QImage:
+    height, width = frame.shape[:2]
+    return QImage(frame.data, width, height, frame.strides[0], QImage.Format.Format_BGR888).copy()
+
+
+class EarsWorker(QObject):
+    level = Signal(float)
+    state = Signal(str)
+    partial = Signal(str, str)
+    final = Signal(str, str, float)
+    failed = Signal(str)
+
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.settings = settings
+        self._ears: Ears | None = None
+
+    def run(self) -> None:
+        try:
+            self.state.emit("listening")
+            vad = SileroVad(ensure("vad", self.settings.models_dir))
+            asr = Whisper(
+                model_size=self.settings.asr_model,
+                compute=self.settings.asr_compute,
+                language=self.settings.asr_language,
+            )
+            source = open_source(self.settings.mic)
+            sink = Sink(
+                on_level=self.level.emit,
+                on_state=self.state.emit,
+                on_partial=lambda text, language: self.partial.emit(text, language),
+                on_final=lambda heard: self.final.emit(heard.text, heard.language, heard.audio_seconds),
+                on_error=self.failed.emit,
+            )
+            pipeline = EarsPipeline(vad, asr, self.settings, sink)
+            pipeline.executor = AsyncTranscriber(asr, sink, clean=pipeline._clean)
+            self._ears = Ears(source, pipeline)
+            self._ears.run()
+            pipeline.executor.stop()
+        except Exception as exc:
+            self.failed.emit(str(exc))
+            self.state.emit("stopped")
+
+    def stop(self) -> None:
+        if self._ears is not None:
+            self._ears.stop()
+
+
+class RoomWorker(QObject):
+    frame = Signal(QImage, object)
+    stats = Signal(float, int)
+    failed = Signal(str)
+
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.settings = settings
+        self._running = True
+
+    def stop(self) -> None:
+        self._running = False
+
+    def run(self) -> None:
+        camera = Camera(self.settings.camera)
+        try:
+            camera.open()
+        except Exception as exc:
+            self.failed.emit(str(exc))
+            return
+        try:
+            detector = Detector(
+                ensure("detector", self.settings.models_dir),
+                input_size=self.settings.detect_size,
+                conf=self.settings.detect_conf,
+                iou=self.settings.detect_iou,
+            )
+        except Exception as exc:
+            self.failed.emit(f"detector: {exc}")
+            camera.close()
+            return
+
+        boxes: list = []
+        frames = 0
+        started = time.monotonic()
+        last_sent = 0.0
+        while self._running:
+            frame = camera.read()
+            if frame is None:
+                if self.settings.camera.isdigit():
+                    time.sleep(0.05)
+                    continue
+                camera.rewind()
+                time.sleep(0.02)
+                continue
+            try:
+                boxes = detector.detect(frame)
+            except Exception as exc:
+                self.failed.emit(f"detector: {exc}")
+                break
+            now = time.monotonic()
+            if now - last_sent >= 1 / 30:
+                self.frame.emit(to_qimage(frame), boxes)
+                frames += 1
+                last_sent = now
+            elapsed = now - started
+            if elapsed >= 0.5:
+                self.stats.emit(frames / elapsed, len(boxes))
+                frames = 0
+                started = now
+        camera.close()
+
+
+class ScreenWorker(QObject):
+    snapshot = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.settings = settings
+        self._running = True
+
+    def stop(self) -> None:
+        self._running = False
+
+    def run(self) -> None:
+        while self._running:
+            try:
+                snapshot = reader.read(
+                    max_depth=self.settings.screen_max_depth,
+                    max_controls=self.settings.screen_max_controls,
+                )
+                self.snapshot.emit(snapshot)
+            except Exception as exc:
+                self.failed.emit(str(exc))
+                return
+            time.sleep(max(0.1, self.settings.screen_poll_ms / 1000))

@@ -1,0 +1,235 @@
+"""The three panes: what I hear, what is on the screen, what is in the room."""
+
+from __future__ import annotations
+
+import html
+
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QSizePolicy,
+    QTextBrowser,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import theme
+from .camera_view import CameraView
+
+
+def is_arabic(text: str) -> bool:
+    return any("\u0600" <= ch <= "\u06ff" or "\u0750" <= ch <= "\u077f" for ch in text)
+
+
+class LevelBar(QWidget):
+    """A small live meter, so it is obvious the microphone is open."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._level = 0.0
+        self.setFixedSize(92, 22)
+
+    def set_level(self, level: float) -> None:
+        self._level = max(0.0, min(1.0, level))
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        bars = 14
+        gap = 2.0
+        width = (self.width() - gap * (bars - 1)) / bars
+        for index in range(bars):
+            threshold = (index + 1) / bars
+            height = self.height() * (0.25 + 0.75 * threshold)
+            x = index * (width + gap)
+            y = (self.height() - height) / 2
+            active = self._level >= threshold * 0.9
+            colour = theme.ACCENT if active else theme.LINE
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(colour))
+            painter.drawRoundedRect(QRectF(x, y, width, height), 2, 2)
+
+
+class Chip(QLabel):
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self.setFont(theme.latin_font(11, QFont.Weight.DemiBold))
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.set_state("idle")
+
+    def set_state(self, state: str) -> None:
+        palette = {
+            "listening": (theme.ACCENT, "#0d2b28"),
+            "speaking": (theme.ACCENT, "#123833"),
+            "hearing": (theme.ACCENT, "#123833"),
+            "thinking": (theme.WARN, "#2e2113"),
+            "idle": (theme.MUTED, "#141a22"),
+            "stopped": (theme.MUTED, "#141a22"),
+            "error": (QColor("#f2777a"), "#2c1416"),
+        }
+        colour, background = palette.get(state, palette["idle"])
+        self.setStyleSheet(
+            f"color: {colour.name()}; background: {background}; border-radius: 8px; padding: 3px 9px;"
+        )
+
+
+class Pane(QFrame):
+    def __init__(self, title: str, subtitle: str, text, parent=None):
+        super().__init__(parent)
+        self.setObjectName("panel")
+        self.text = text
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 13, 16, 14)
+        layout.setSpacing(8)
+
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("paneTitle")
+        self.title_label.setFont(theme.latin_font(13, QFont.Weight.DemiBold))
+        self.sub_label = QLabel(subtitle)
+        self.sub_label.setObjectName("paneSub")
+        self.sub_label.setFont(theme.arabic_font(12))
+        header.addWidget(self.title_label)
+        header.addWidget(self.sub_label)
+        header.addStretch(1)
+        self.header = header
+        layout.addLayout(header)
+        self.body = layout
+
+    def add_header_widget(self, widget: QWidget) -> None:
+        self.header.addWidget(widget)
+
+
+class TranscriptPane(Pane):
+    def __init__(self, text, parent=None):
+        super().__init__(text["ears"], text["ears_ar"], text, parent)
+        self._chip = Chip(text["listening"])
+        self._level = LevelBar()
+        self.add_header_widget(self._level)
+        self.add_header_widget(self._chip)
+
+        self.view = QTextBrowser()
+        self.view.setOpenExternalLinks(False)
+        self.view.setFrameShape(QFrame.Shape.NoFrame)
+        self.view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.view.document().setDocumentMargin(2)
+        self.body.addWidget(self.view, 1)
+
+        self.partial = QLabel("")
+        self.partial.setWordWrap(True)
+        self.partial.setFont(theme.arabic_font(15))
+        self.partial.setStyleSheet(f"color: {theme.MUTED.name()};")
+        self.body.addWidget(self.partial, 0)
+
+        self._meta = QLabel(text["transcript_empty"])
+        self._meta.setObjectName("meta")
+        self._meta.setFont(theme.latin_font(11))
+        self.body.addWidget(self._meta, 0)
+        self._count = 0
+
+    def set_level(self, value: float) -> None:
+        self._level.set_level(value)
+
+    def set_state(self, state: str) -> None:
+        self._chip.setText(self.text.get(state, state))
+        self._chip.set_state(state)
+
+    def set_partial(self, value: str, language: str) -> None:
+        self.partial.setText(value)
+
+    def add_final(self, value: str, language: str, audio_seconds: float = 0.0) -> None:
+        self._count += 1
+        arabic = is_arabic(value)
+        direction = "rtl" if arabic else "ltr"
+        family = "Noto Sans Arabic, Segoe UI, sans-serif" if arabic else "Segoe UI, Inter, sans-serif"
+        tag = (language or "").upper()
+        if audio_seconds:
+            tag += f" · {audio_seconds:.1f}s"
+        block = (
+            f'<div dir="{direction}" style="margin: 0 0 4px 0; font-family: {family}; '
+            f'font-size: 19px; line-height: 160%; color: {theme.TEXT.name()};">'
+            f"{html.escape(value)}</div>"
+            f'<div dir="{direction}" style="margin: 0 0 14px 0; font-size: 10px; '
+            f'color: {theme.MUTED.name()};">{html.escape(tag)}</div>'
+        )
+        self.view.append(block)
+        self.view.verticalScrollBar().setValue(self.view.verticalScrollBar().maximum())
+        self.partial.setText("")
+        self._meta.setText(f"{self._count} {self.text['words']}" if self._count != 1 else f"1 {self.text['word']}")
+
+
+class ScreenPane(Pane):
+    def __init__(self, text, parent=None):
+        super().__init__(text["screen"], text["screen_ar"], text, parent)
+        self._count = QLabel("")
+        self._count.setObjectName("meta")
+        self._count.setFont(theme.latin_font(11))
+        self.add_header_widget(self._count)
+
+        self.window_label = QLabel(text["screen_empty"])
+        self.window_label.setObjectName("meta")
+        self.window_label.setFont(theme.latin_font(11))
+        self.window_label.setWordWrap(True)
+        self.body.addWidget(self.window_label)
+
+        self.tree = QTreeWidget()
+        self.tree.setColumnCount(2)
+        self.tree.setHeaderHidden(True)
+        self.tree.setRootIsDecorated(False)
+        self.tree.setIndentation(12)
+        self.tree.setUniformRowHeights(True)
+        self.tree.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.tree.setColumnWidth(0, 108)
+        self.tree.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.body.addWidget(self.tree, 1)
+
+    def set_snapshot(self, snapshot) -> None:
+        self.tree.clear()
+        if snapshot.window:
+            self.window_label.setText(snapshot.window)
+        elif snapshot.note:
+            self.window_label.setText(snapshot.note)
+        items = []
+        for control in snapshot.controls:
+            item = QTreeWidgetItem([control.role, control.label])
+            item.setFont(0, theme.latin_font(10))
+            item.setForeground(0, QColor(theme.MUTED))
+            item.setFont(1, theme.arabic_font(12) if is_arabic(control.name) else theme.latin_font(12))
+            if not control.enabled:
+                item.setForeground(1, QColor(theme.MUTED))
+            items.append(item)
+        if items:
+            self.tree.addTopLevelItems(items)
+        elif snapshot.note and snapshot.note != self.window_label.text():
+            placeholder = QTreeWidgetItem(["", snapshot.note])
+            placeholder.setForeground(1, QColor(theme.MUTED))
+            self.tree.addTopLevelItem(placeholder)
+        self._count.setText(f"{len(snapshot.controls)} {self.text['controls']}")
+
+
+class RoomPane(Pane):
+    def __init__(self, text, parent=None):
+        super().__init__(text["room"], text["room_ar"], text, parent)
+        self._stats = QLabel("")
+        self._stats.setObjectName("meta")
+        self._stats.setFont(theme.latin_font(11))
+        self.add_header_widget(self._stats)
+        self.view = CameraView()
+        self.view.set_placeholder(text["room_empty"])
+        self.body.addWidget(self.view, 1)
+
+    def set_frame(self, image, boxes) -> None:
+        self.view.set_frame(image, boxes)
+
+    def set_stats(self, fps: float, objects: int) -> None:
+        self._stats.setText(f"{fps:4.1f} {self.text['fps']} · {objects} {self.text['objects']}")
+
+    def set_note(self, note: str) -> None:
+        self.view.set_placeholder(note)
