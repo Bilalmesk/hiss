@@ -19,6 +19,7 @@ from ..audio.capture import open_source
 from ..audio.ears import AsyncTranscriber, Ears, EarsPipeline, Sink
 from ..audio.vad import SileroVad
 from ..config import Settings
+from ..engines import CATALOG, CohereEngine, engine_available, ensure_model
 from ..models import ensure
 from ..screen import reader
 from ..wake import WakeWord
@@ -45,6 +46,25 @@ class EarsWorker(QObject):
         self._pipeline: EarsPipeline | None = None
         self._wake = WakeWord() if settings.wake else None
 
+    def _engine(self):
+        """The engine the chosen model needs, and never a silent substitution."""
+        choice = CATALOG.get(self.settings.asr_model)
+        wanted = self.settings.engine
+        if wanted == "auto" and choice is not None:
+            wanted = choice.engine
+        if wanted == "midad" and choice is not None and choice.engine == "midad":
+            ok, detail = engine_available("midad")
+            if ok:
+                path = ensure_model(choice, self.settings.models_dir)
+                return CohereEngine(Path(detail), path, language=self.settings.asr_language)
+            self.failed.emit(f"{detail}. Falling back to whisper, which is not as good on Arabic.")
+        return Whisper(
+            model_size=self.settings.asr_model,
+            compute=self.settings.asr_compute,
+            language=self.settings.asr_language,
+            initial_prompt=bias_prompt(self._hotwords()),
+        )
+
     def _heard(self, heard) -> None:
         """Only sentences that start with the name reach the transcript."""
         if self._wake is not None and not self._wake.hears_name(heard.text):
@@ -60,12 +80,7 @@ class EarsWorker(QObject):
         try:
             self.state.emit("listening")
             vad = SileroVad(ensure("vad", self.settings.models_dir))
-            asr = Whisper(
-                model_size=self.settings.asr_model,
-                compute=self.settings.asr_compute,
-                language=self.settings.asr_language,
-                initial_prompt=bias_prompt(self._hotwords()),
-            )
+            asr = self._engine()
             source = open_source(self.settings.mic)
             sink = Sink(
                 on_level=self.level.emit,

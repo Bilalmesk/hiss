@@ -1,0 +1,247 @@
+"""Which speech engine runs, and where its models come from.
+
+This is taken from Midad, Bilal's own transcriber, because it is the part of
+that app he trusts: a small catalog of models with their real sizes and what
+each is actually good at, the Arabic one measured against whisper on the same
+clips, and a downloader that shows real megabytes.
+
+What came across from Midad, and what did not:
+
+- The catalog, the sizes, the notes and the Arabic engine choice: taken, because
+  they were measured on his machine and the numbers are in docs/measurements.md
+  there (whisper base 35.7% word error on Arabic against 0.0% for Cohere nano).
+- The downloader with byte counts: the same idea, rewritten here for urllib and
+  progress callbacks rather than copied, because Hiss has no HTTP server.
+- whisper.cpp and transcribe.cpp as *binaries*: not taken as the only path.
+  Hiss keeps faster-whisper for the whisper models, which needs no build step
+  and no extra 250 MB, and calls transcribe-cli when it is present for Arabic.
+  The engine that ran is always shown, so a fallback is never silent.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import wave
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .audio.asr import Transcript
+
+COHERE_FILE = "cohere-transcribe-2.0-nano-Q8_0.gguf"
+COHERE_URL = (
+    "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/main/"
+    + COHERE_FILE
+)
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    name: str
+    size_mb: int
+    engine: str          # whisper | midad
+    licence: str
+    note: str
+    url: str = ""
+
+    @property
+    def filename(self) -> str:
+        return COHERE_FILE if self.engine == "midad" else f"ggml-{self.name}.bin"
+
+
+CATALOG: dict[str, ModelChoice] = {
+    "cohere-nano": ModelChoice(
+        name="cohere-nano",
+        size_mb=528,
+        engine="midad",
+        licence="Apache-2.0",
+        note="Arabic: the one to use. 14 languages including Arabic, English, French.",
+        url=COHERE_URL,
+    ),
+    "tiny": ModelChoice("tiny", 78, "whisper", "MIT", "Fastest, least accurate. For quick drafts."),
+    "base": ModelChoice("base", 148, "whisper", "MIT", "Good English, rough Arabic. The default."),
+    "small": ModelChoice("small", 466, "whisper", "MIT", "Better on hard audio and on Arabic names."),
+    "medium": ModelChoice("medium", 1536, "whisper", "MIT", "Best quality, slow on an older machine."),
+}
+
+ORDER = ["cohere-nano", "tiny", "base", "small", "medium"]
+
+# What each language choice actually means. The honest column is the point:
+# Moroccan Arabic off the shelf is not the same promise as MSA, and a selector
+# that hides that is worse than one that says so.
+LANGUAGES: list[tuple[str, str, str]] = [
+    ("auto", "Detect automatically", ""),
+    ("ar", "Arabic", "works today"),
+    ("ar-darija", "Moroccan Arabic · الدارجة", "experimental: 30-60% word error off the shelf"),
+    ("fr", "French", "works"),
+    ("en", "English", "works"),
+    ("es", "Spanish", "works"),
+    ("ar-msa", "Arabic, formal · الفصحى", "works, and it is what the Arabic engine is best at"),
+]
+
+
+def language_label(code: str) -> str:
+    for value, label, note in LANGUAGES:
+        if value == code:
+            return label
+    return code
+
+
+def language_note(code: str) -> str:
+    for value, label, note in LANGUAGES:
+        if value == code:
+            return note
+    return ""
+
+
+def whisper_language(code: str | None) -> str | None:
+    """What to tell the model. Dialect and formal Arabic are both just Arabic."""
+    if not code or code == "auto":
+        return None
+    if code.startswith("ar"):
+        return "ar"
+    return code
+
+
+def is_experimental(code: str | None) -> bool:
+    return bool(code) and code in ("ar-darija",)
+
+
+def find_transcribe_cli() -> Path | None:
+    """The Arabic engine, if it is on this machine.
+
+    Midad ships it inside its own install, so an explicit path or a copy on PATH
+    is enough; Hiss does not build C++ to start.
+    """
+    override = os.environ.get("HISS_TRANSCRIBE_CLI")
+    if override and Path(override).exists():
+        return Path(override)
+    found = shutil.which("transcribe-cli")
+    if found:
+        return Path(found)
+    candidates = []
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA", "")
+        candidates += [
+            Path(local) / "Programs" / "Midad" / "transcribe-cli.exe",
+            Path(local) / "Midad" / "transcribe-cli.exe",
+            Path("C:/Program Files/Midad/transcribe-cli.exe"),
+        ]
+    else:
+        candidates += [Path("/usr/local/bin/transcribe-cli"), Path("/usr/bin/transcribe-cli")]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def engine_available(engine: str) -> tuple[bool, str]:
+    if engine == "midad":
+        cli = find_transcribe_cli()
+        if cli is None:
+            return False, (
+                "the Arabic engine is not on this machine: install Midad, put transcribe-cli "
+                "on PATH, or set HISS_TRANSCRIBE_CLI to it"
+            )
+        return True, str(cli)
+    return True, "built in (faster-whisper)"
+
+
+class CohereEngine:
+    """Cohere Transcribe 2.0 nano through transcribe-cli, for Arabic."""
+
+    def __init__(self, cli: Path, model_path: Path, threads: int = 0, language: str | None = None):
+        self.cli = Path(cli)
+        self.model_path = Path(model_path)
+        self.threads = threads or max(1, min(8, os.cpu_count() or 1))
+        self.language = language
+
+    def transcribe(self, audio: np.ndarray, language: str | None = None, beam_size: int | None = None) -> Transcript:
+        audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+        started = time.monotonic()
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
+            wav_path = Path(handle.name)
+        try:
+            with wave.open(str(wav_path), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(16000)
+                out.writeframes((np.clip(audio, -1, 1) * 32767).astype(np.int16).tobytes())
+            args = [
+                str(self.cli),
+                "-m",
+                str(self.model_path),
+                "--timestamps",
+                "word",
+                "--threads",
+                str(self.threads),
+                "-q",
+            ]
+            chosen = whisper_language(language or self.language)
+            if chosen:
+                args += ["-l", chosen]
+            args.append(str(wav_path))
+            result = subprocess.run(args, capture_output=True, text=True, timeout=120)
+            if result.returncode != 0:
+                raise RuntimeError((result.stderr or "transcribe-cli failed").strip()[:400])
+            text = _words_from_output(result.stdout)
+        finally:
+            wav_path.unlink(missing_ok=True)
+        return Transcript(
+            text=text,
+            language=whisper_language(language or self.language) or "ar",
+            seconds=time.monotonic() - started,
+            audio_seconds=audio.size / 16000,
+        )
+
+
+def ensure_model(choice: ModelChoice, models_dir: Path, on_progress=None) -> Path:
+    """Fetch a model the catalog names, with real megabytes rather than a spinner."""
+    import urllib.request
+
+    models_dir = Path(models_dir)
+    models_dir.mkdir(parents=True, exist_ok=True)
+    target = models_dir / choice.filename
+    if target.exists() and target.stat().st_size > 1024:
+        return target
+    if not choice.url:
+        raise RuntimeError(f"{choice.name} has no download URL; it comes from the whisper package")
+    part = target.with_suffix(target.suffix + ".part")
+    total = 0
+    with urllib.request.urlopen(choice.url, timeout=120) as response:
+        total = int(response.headers.get("Content-Length") or 0)
+        done = 0
+        with open(part, "wb") as handle:
+            while True:
+                chunk = response.read(1 << 20)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                done += len(chunk)
+                if on_progress and total:
+                    on_progress(int(done * 100 / total), f"{done // (1 << 20)} of {total // (1 << 20)} MB")
+    if total and part.stat().st_size != total:
+        raise RuntimeError("the model download was incomplete")
+    part.replace(target)
+    return target
+
+
+def _words_from_output(output: str) -> str:
+    """transcribe-cli prints [start -> end] word lines; keep the words."""
+    import re
+
+    pattern = re.compile(r"^\s*\[\s*([0-9]+(?:\.[0-9]+)?)\s*->\s*([0-9]+(?:\.[0-9]+)?)\]\s*(.+?)\s*$")
+    words = []
+    for line in output.splitlines():
+        match = pattern.match(line)
+        if match:
+            words.append(match.group(3))
+    if words:
+        return " ".join(words).strip()
+    return output.strip()

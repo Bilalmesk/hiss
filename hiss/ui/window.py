@@ -8,12 +8,14 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QPushButton,
     QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
 from ..config import APP_NAME, APP_NAME_AR, Settings
+from ..settings_store import SettingsStore
 from ..screen import reader
 from . import theme
 from .panes import RoomPane, ScreenPane, TranscriptPane
@@ -22,10 +24,11 @@ from .workers import EarsWorker, RoomWorker, ScreenWorker
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, settings: Settings, text: Text, autostart: bool = True):
+    def __init__(self, settings: Settings, text: Text, autostart: bool = True, store: SettingsStore | None = None):
         super().__init__()
         self.settings = settings
         self.text = text
+        self.store = store
         self.setWindowTitle(f"{APP_NAME} · {APP_NAME_AR}")
         self.resize(1320, 820)
         self.setMinimumSize(980, 640)
@@ -80,6 +83,15 @@ class MainWindow(QMainWindow):
         header.addSpacing(6)
         header.addWidget(tagline)
         header.addStretch(1)
+        self._settings_button = QPushButton("Settings")
+        self._settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._settings_button.clicked.connect(self.open_settings)
+        self._settings_button.setStyleSheet(
+            f"QPushButton {{ background: #141a22; color: {theme.TEXT.name()}; border: 1px solid {theme.LINE.name()};"
+            " border-radius: 8px; padding: 5px 12px; }"
+            f"QPushButton:hover {{ border-color: {theme.ACCENT.name()}; }}"
+        )
+        header.addWidget(self._settings_button)
         local = QLabel(f"● {self.text['local']}")
         local.setFont(theme.latin_font(11, QFont.Weight.DemiBold))
         local.setStyleSheet(f"color: {theme.ACCENT.name()};")
@@ -106,6 +118,36 @@ class MainWindow(QMainWindow):
         self._t0 = __import__("time").monotonic()
         return footer
 
+    def open_settings(self) -> None:
+        """Change the model, the language, the devices or the words it hears."""
+        from .settings_dialog import SettingsDialog
+
+        if self.store is None:
+            return
+        dialog = SettingsDialog(self.settings, self.store, self.text, self)
+        if dialog.exec():
+            self.store.load().apply_to(self.settings)
+            self.settings.ensure_dirs()
+            self._footer.setText(
+                f"{self.settings.mic} · {self.settings.camera} · {self.settings.asr_model} · "
+                f"screen: {reader.backend_name()}"
+            )
+            self._restart_ears()
+
+    def _restart_ears(self) -> None:
+        """A new model or language needs new ears, not a relaunch."""
+        for index, worker in enumerate(self._workers):
+            if isinstance(worker, EarsWorker):
+                worker.stop()
+                thread = self._threads[index]
+                thread.quit()
+                thread.wait(4000)
+                self._threads.pop(index)
+                self._workers.pop(index)
+                break
+        self.transcript.set_state("listening")
+        self._start_ears()
+
     def _tick(self) -> None:
         import time
 
@@ -123,13 +165,7 @@ class MainWindow(QMainWindow):
         self._workers.append(worker)
 
     def _start_senses(self) -> None:
-        ears = EarsWorker(self.settings)
-        ears.level.connect(self.transcript.set_level)
-        ears.state.connect(self.transcript.set_state)
-        ears.partial.connect(self.transcript.set_partial)
-        ears.final.connect(self.transcript.add_final)
-        ears.failed.connect(self._on_ears_failed)
-        self._spawn(ears)
+        self._start_ears()
 
         room = RoomWorker(self.settings)
         room.frame.connect(self.room.set_frame)
@@ -142,6 +178,15 @@ class MainWindow(QMainWindow):
             screen.snapshot.connect(self.screen.set_snapshot)
             screen.failed.connect(lambda message: self.screen.set_snapshot(_error_snapshot(message)))
             self._spawn(screen)
+
+    def _start_ears(self) -> None:
+        ears = EarsWorker(self.settings)
+        ears.level.connect(self.transcript.set_level)
+        ears.state.connect(self.transcript.set_state)
+        ears.partial.connect(self.transcript.set_partial)
+        ears.final.connect(self.transcript.add_final)
+        ears.failed.connect(self._on_ears_failed)
+        self._spawn(ears)
 
     def _on_ears_failed(self, message: str) -> None:
         self.transcript.set_state("error")
