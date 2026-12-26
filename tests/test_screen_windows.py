@@ -36,5 +36,10 @@ def test_reads_a_real_window():
         assert snapshot.controls, f"no controls read from Notepad: {snapshot.note}"
         assert any(control.name for control in snapshot.controls), "no control had a name"
         assert snapshot.window, "the window title was empty"
+        # Without this the test could pass by reading whatever window happened to
+        # be focused, which would prove nothing about reading the program we opened.
+        assert "notepad" in (snapshot.window + " " + snapshot.app).lower(), (
+            f"read the wrong window: {snapshot.window!r} / {snapshot.app!r}"
+        )
     finally:
         editor.terminate()
