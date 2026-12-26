@@ -32,6 +32,8 @@ class Stored:
     hotwords: list[str] = field(default_factory=list)
     models_dir: str = ""
     screen: str = "auto"
+    remote_ears: bool = False
+    remote_eyes: bool = False
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "Stored":
@@ -45,6 +47,8 @@ class Stored:
             wake=settings.wake,
             models_dir=str(settings.models_dir),
             screen=settings.screen,
+            remote_ears=settings.remote_ears,
+            remote_eyes=settings.remote_eyes,
         )
 
     def apply_to(self, settings: Settings) -> Settings:
@@ -56,6 +60,8 @@ class Stored:
         settings.ui_lang = self.ui_lang
         settings.wake = self.wake
         settings.screen = self.screen
+        settings.remote_ears = self.remote_ears
+        settings.remote_eyes = self.remote_eyes
         if self.models_dir:
             settings.home = Path(self.models_dir).expanduser().parent
         return settings

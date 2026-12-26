@@ -20,6 +20,8 @@ from ..audio.ears import AsyncTranscriber, Ears, EarsPipeline, Sink
 from ..audio.vad import SileroVad
 from ..config import Settings
 from ..engines import CATALOG, CohereEngine, engine_available, ensure_model, initial_prompt_for
+from ..remote import RemoteEars, RemoteModel
+from ..secrets import SecretStore
 from ..models import ensure
 from ..screen import reader
 from ..names import correct as correct_names
@@ -31,6 +33,19 @@ from ..vision.detector import Detector
 def to_qimage(frame: np.ndarray) -> QImage:
     height, width = frame.shape[:2]
     return QImage(frame.data, width, height, frame.strides[0], QImage.Format.Format_BGR888).copy()
+
+
+def remote_ears_for(settings) -> RemoteEars | None:
+    """The remote ears, if he switched them on and a key is actually configured."""
+    if not getattr(settings, "remote_ears", False):
+        return None
+    secret = SecretStore(settings.home).get("openai")
+    if secret is None:
+        return None
+    remote = RemoteModel(secret)
+    if not remote.configured:
+        return None
+    return RemoteEars(remote, settings.asr_language)
 
 
 class EarsWorker(QObject):
@@ -51,6 +66,13 @@ class EarsWorker(QObject):
 
     def _engine(self, role: str = "fast"):
         """The engine the chosen model needs, and never a silent substitution."""
+        if self.settings.remote_ears:
+            remote = remote_ears_for(self.settings)
+            if remote is not None:
+                return remote
+            self.failed.emit(
+                "the remote model is switched on for transcription but no key is configured: staying local"
+            )
         model = self.settings.asr_model
         if role == "fast" and self.settings.two_pass and self.settings.partial_model:
             model = self.settings.partial_model
@@ -169,6 +191,34 @@ class VoiceWorker(QThread):
             self.spoken.emit(self.text)
         except Exception as exc:
             self.failed.emit(str(exc))
+
+
+class FrameWorker(QThread):
+    """One frame to a vision model, off the interface thread.
+
+    A remote call can take seconds or time out entirely; the camera must keep
+    running and the window must keep breathing while it does.
+    """
+
+    answered = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, secret, png: bytes, question: str = "What is in this image?"):
+        super().__init__()
+        self.secret = secret
+        self.png = png
+        self.question = question
+
+    def run(self) -> None:
+        try:
+            result = RemoteModel(self.secret).describe_image(self.png, self.question)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+            return
+        if result.ok:
+            self.answered.emit(result.text.strip())
+        else:
+            self.failed.emit(result.detail)
 
 
 class RoomWorker(QObject):

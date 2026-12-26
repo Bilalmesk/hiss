@@ -170,3 +170,40 @@ NOTICE = (
     "Anything sent to a remote model leaves this computer. The audio and the frames go to the "
     "address above, under the key above, and what that provider does with them is theirs to decide."
 )
+
+
+class RemoteEars:
+    """Transcription through the configured endpoint, in the ears' own shape.
+
+    It raises rather than returning empty text, so a failure is reported to the
+    person instead of looking like a silent room.
+    """
+
+    def __init__(self, model: RemoteModel, language: str | None = None):
+        self.model = model
+        self.language = language
+
+    def transcribe(self, audio, language: str | None = None, beam_size: int | None = None):
+        import io
+        import wave
+
+        import numpy as np
+
+        from .audio.asr import Transcript
+
+        samples = np.asarray(audio, dtype=np.float32).reshape(-1)
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(16000)
+            handle.writeframes((np.clip(samples, -1, 1) * 32767).astype(np.int16).tobytes())
+        result = self.model.transcribe(buffer.getvalue(), self.language or language)
+        if not result.ok:
+            raise RuntimeError(result.detail)
+        return Transcript(
+            text=result.text.strip(),
+            language=self.language or language or "und",
+            seconds=0.0,
+            audio_seconds=samples.size / 16000,
+        )

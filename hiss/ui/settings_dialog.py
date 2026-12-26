@@ -277,6 +277,13 @@ class SettingsDialog(QDialog):
         form.addRow(self._label("Key"), key_row)
         layout.addLayout(form)
 
+        self.remote_ears = QCheckBox("Transcribe through this model instead of the local one")
+        self.remote_ears.setChecked(self.values.remote_ears)
+        self.remote_eyes = QCheckBox("Let this model look at a camera or screen frame when asked")
+        self.remote_eyes.setChecked(self.values.remote_eyes)
+        layout.addWidget(self.remote_ears)
+        layout.addWidget(self.remote_eyes)
+
         self.remote_note = QLabel("No key means nothing is sent anywhere.")
         self.remote_note.setObjectName("meta")
         self.remote_note.setWordWrap(True)
@@ -432,6 +439,8 @@ class SettingsDialog(QDialog):
                 wake=self.wake.isChecked(),
                 models_dir=self.models_dir.text().strip(),
                 screen=self.values.screen,
+                remote_ears=self.remote_ears.isChecked(),
+                remote_eyes=self.remote_eyes.isChecked(),
             )
         )
         secret = self._remote_secret()

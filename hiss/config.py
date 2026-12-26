@@ -57,6 +57,10 @@ class Settings:
     screen_max_controls: int = 80
     screen_max_depth: int = 8
 
+    # Remote model: off unless he turns it on, and never a silent fallback
+    remote_ears: bool = False      # transcribe through the configured endpoint
+    remote_eyes: bool = False      # describe frames through it
+
     # Wake word: حس, heard in the transcript rather than by a separate model
     wake: bool = False
 

@@ -8,6 +8,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (
     QFrame,
+    QPushButton,
     QHBoxLayout,
     QLabel,
     QSizePolicy,
@@ -240,9 +241,17 @@ class RoomPane(Pane):
         self._stats.setObjectName("meta")
         self._stats.setFont(theme.latin_font(11))
         self.add_header_widget(self._stats)
+        self.ask = QPushButton("Ask the model about this frame")
+        self.ask.setVisible(False)
+        self.add_header_widget(self.ask)
         self.view = CameraView()
         self.view.set_placeholder(text["room_empty"])
         self.body.addWidget(self.view, 1)
+        self.answer = QLabel("")
+        self.answer.setWordWrap(True)
+        self.answer.setObjectName("meta")
+        self.answer.setFont(theme.latin_font(11))
+        self.body.addWidget(self.answer, 0)
 
     def set_frame(self, image, boxes) -> None:
         self.view.set_frame(image, boxes)

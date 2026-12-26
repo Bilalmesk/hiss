@@ -23,7 +23,7 @@ from ..screen import reader
 from . import theme
 from .panes import RoomPane, ScreenPane, TranscriptPane
 from .strings import Text
-from .workers import EarsWorker, RoomWorker, ScreenWorker, VoiceWorker
+from .workers import EarsWorker, FrameWorker, RoomWorker, ScreenWorker, VoiceWorker
 
 
 class MainWindow(QMainWindow):
@@ -63,6 +63,9 @@ class MainWindow(QMainWindow):
         layout.addLayout(self._build_actions())
         layout.addLayout(self._build_footer())
         self.setCentralWidget(root)
+
+        self.room.ask.clicked.connect(self.describe_frame)
+        self.room.ask.setVisible(bool(self.settings.remote_eyes))
 
         self._threads: list[QThread] = []
         self._workers = []
@@ -234,6 +237,31 @@ class MainWindow(QMainWindow):
             screen.snapshot.connect(self.screen.set_snapshot)
             screen.failed.connect(lambda message: self.screen.set_snapshot(_error_snapshot(message)))
             self._spawn(screen)
+
+    def describe_frame(self) -> None:
+        """One frame, one question, through the configured vision model."""
+        from PySide6.QtCore import QBuffer, QByteArray
+
+        from ..remote import RemoteModel
+        from ..secrets import SecretStore
+
+        image = self.room.view._image
+        if image is None:
+            self.room.answer.setText("no frame yet")
+            return
+        secret = SecretStore(self.settings.home).get("openai")
+        if secret is None or not RemoteModel(secret).configured:
+            self.room.answer.setText("no remote model is configured: the frame stays here")
+            return
+        buffer = QBuffer()
+        buffer.open(QBuffer.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        data = bytes(QByteArray(buffer.data()))
+        self.room.answer.setText("sending one frame to the model...")
+        self._frame = FrameWorker(secret, data)
+        self._frame.answered.connect(lambda text: self.room.answer.setText(text[:400]))
+        self._frame.failed.connect(lambda message: self.room.answer.setText(message[:400]))
+        self._frame.start()
 
     def speak_acknowledgement(self) -> None:
         """It heard its name: say نعم؟ out loud, and show that it did."""
