@@ -31,7 +31,7 @@ jobs:
       - name: tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: pytest -q
+        run: python -m pytest -q
       - name: window paints
         if: runner.os == 'Linux'
         env:
@@ -49,4 +49,4 @@ jobs:
       - run: |
           python -m pip install --upgrade pip
           pip install uiautomation comtypes pytest
-      - run: pytest tests/test_screen_windows.py -q -s
+      - run: python -m pytest tests/test_screen_windows.py -q -s

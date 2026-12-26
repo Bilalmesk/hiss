@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hiss"
+version = "0.1.0"
+description = "A local assistant with ears and eyes: Arabic speech to text, the focused window's control tree, and a camera with an Apache-2.0 detector. No cloud, no account."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Bilal Meskine" }]
+dependencies = [
+    "PySide6>=6.6",
+    "onnxruntime>=1.17",
+    "numpy>=1.24",
+    "opencv-python-headless>=4.9",
+    "faster-whisper>=1.0",
+    "sounddevice>=0.4.6",
+]
+
+[project.optional-dependencies]
+windows = ["uiautomation>=2.0.20", "comtypes>=1.2.0"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+hiss = "hiss.app:main"
+
+[tool.setuptools]
+packages = ["hiss", "hiss.audio", "hiss.vision", "hiss.screen", "hiss.ui"]
+
+[tool.setuptools.package-data]
+hiss = ["hotwords.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["ignore::DeprecationWarning"]
