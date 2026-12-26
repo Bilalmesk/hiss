@@ -59,9 +59,31 @@ one exe. A day of work, and it ships.
 3. **The port.** Engine first, window second. The engine is a local process
    behind a small protocol (a pipe, not a port), so the UI can be swapped
    underneath it. Python stays in the repo as the reference implementation.
-4. **Parity, then delete.** A harness feeds the same audio and video into both
-   engines and compares transcripts (character error rate) and boxes (IoU). The
-   native build replaces the Python one on the day it wins on both, not before.
+4. **Parity, then delete.** The parity harness (below) feeds the same audio and
+   video into both engines and compares transcripts (character error rate) and
+   boxes (IoU). The native build replaces the Python one on the day it wins on
+   both, not before.
+
+## The parity harness is a deliverable, not a step
+
+"The native engine matches the reference on these clips" is the sentence that
+lets the Python be deleted with confidence, and it is the sentence someone will
+ask for a year from now. So it is a thing that exists in the repo, not a phase
+in a list.
+
+- A folder of clips with their reference transcripts and boxes: the Arabic
+  sentences used today, a noisy one, a quiet one, English, and a few frames with
+  known objects. Short, checked in, licensed for it.
+- `scripts/parity.py` runs both engines over the folder and prints one table:
+  character error rate per clip for each engine, mean IoU for the boxes, and the
+  wall-clock time for both.
+- A failure threshold written down: transcripts within one character of the
+  reference engine on average, boxes within a few pixels, no clip where the
+  native engine is worse by more than the noise between two runs of the
+  reference itself.
+- It runs in CI on Windows from the day the native engine can build, and it is
+  the gate for deleting the Python. The existing Python tests stay as the
+  reference's own suite; the parity harness is what compares the two.
 
 ## What "done" means
 
