@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QThread, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QPushButton,
     QSplitter,
@@ -57,6 +60,7 @@ class MainWindow(QMainWindow):
         columns.addWidget(right)
         columns.setSizes([560, 700])
         layout.addWidget(columns, 1)
+        layout.addLayout(self._build_actions())
         layout.addLayout(self._build_footer())
         self.setCentralWidget(root)
 
@@ -97,6 +101,58 @@ class MainWindow(QMainWindow):
         local.setStyleSheet(f"color: {theme.ACCENT.name()};")
         header.addWidget(local)
         return header
+
+    def _build_actions(self) -> QHBoxLayout:
+        """The five things it can do, typed in his words, with approval in front."""
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self._action_input = QLineEdit()
+        self._action_input.setPlaceholderText(
+            "focus Notepad   ·   open notepad   ·   read   ·   click Save   ·   type hello"
+        )
+        self._action_input.setFont(theme.latin_font(12))
+        self._action_input.setStyleSheet(
+            f"QLineEdit {{ background: #0f141c; border: 1px solid {theme.LINE.name()}; border-radius: 8px;"
+            " padding: 7px 10px; }"
+            f"QLineEdit:focus {{ border-color: {theme.ACCENT.name()}; }}"
+        )
+        self._action_input.returnPressed.connect(self.run_action)
+        self._action_button = QPushButton("Do it")
+        self._action_button.clicked.connect(self.run_action)
+        self._action_button.setStyleSheet(
+            f"QPushButton {{ background: #0d2b28; color: {theme.ACCENT.name()}; border: 1px solid {theme.ACCENT_DIM.name()};"
+            " border-radius: 8px; padding: 7px 16px; }"
+        )
+        self._action_note = QLabel("")
+        self._action_note.setObjectName("meta")
+        self._action_note.setFont(theme.latin_font(11))
+        row.addWidget(self._action_input, 1)
+        row.addWidget(self._action_button)
+        row.addWidget(self._action_note, 2)
+        return row
+
+    def _ask_approval(self, plan) -> bool:
+        from .approval_dialog import ApprovalDialog
+
+        dialog = ApprovalDialog(plan, self)
+        return bool(dialog.exec())
+
+    def run_action(self) -> None:
+        """One action at a time, checked afterwards, never guessed."""
+        from ..actions import Actor, Approval, WindowsDriver, parse
+
+        action = parse(self._action_input.text())
+        if action is None:
+            self._action_note.setText(
+                "I understand five things: focus <window>, open <app>, read, click <control>, type <text>."
+            )
+            return
+        if sys.platform != "win32":
+            self._action_note.setText("Acting on the PC needs Windows; this machine can only watch.")
+            return
+        actor = Actor(WindowsDriver(), Approval(self._ask_approval))
+        result = actor.run(action)
+        self._action_note.setText(result.message)
 
     def _build_footer(self) -> QHBoxLayout:
         footer = QHBoxLayout()

@@ -50,3 +50,5 @@ jobs:
           python -m pip install --upgrade pip
           pip install uiautomation comtypes pytest
       - run: python -m pytest tests/test_screen_windows.py -q -s
+      - name: acting on a real program
+        run: python -m pytest tests/test_actions_windows.py -q -s

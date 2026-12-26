@@ -1,0 +1,185 @@
+"""Acting on the PC, with a fake screen.
+
+The interesting behaviour is not "did it call the API" but the three rules: the
+control has to be cited from the tree, the result is checked afterwards, and an
+irreversible action cannot run without approval. All three are tested here with
+no Windows and no Notepad, so they stay true when the platform code changes.
+"""
+
+from __future__ import annotations
+
+from hiss.actions import (
+    Action,
+    Actor,
+    Approval,
+    Safety,
+    find_control,
+    plan_action,
+    verify,
+)
+from hiss.screen.tree import Control, Snapshot
+
+
+def screen(window: str, names: list[str]) -> Snapshot:
+    return Snapshot(
+        window=window,
+        controls=[Control(depth=0, name=name, role="Button") for name in names],
+        backend="fake",
+    )
+
+
+class FakeDriver:
+    def __init__(self, screens: list[Snapshot]):
+        self.screens = screens
+        self.index = 0
+        self.typed: list[str] = []
+        self.clicked: list[str] = []
+
+    def snapshot(self) -> Snapshot:
+        shot = self.screens[min(self.index, len(self.screens) - 1)]
+        self.index += 1
+        return shot
+
+    def focus_window(self, title: str) -> bool:
+        return True
+
+    def open_app(self, name: str) -> bool:
+        return True
+
+    def click(self, control) -> bool:
+        self.clicked.append(control.name)
+        return True
+
+    def type_text(self, text: str) -> bool:
+        self.typed.append(text)
+        return True
+
+
+def test_the_control_is_found_by_name():
+    snapshot = screen("Untitled - Notepad", ["Save", "Text editor", "Close"])
+    assert find_control(snapshot, "save").name == "Save"
+    assert find_control(snapshot, "text edit").name == "Text editor"
+
+
+def test_two_candidates_is_the_same_as_none():
+    # No exact match, two partial ones: the plan cannot say which it meant.
+    snapshot = screen("Mail", ["Send all", "Send later"])
+    assert find_control(snapshot, "send") is None
+    assert find_control(snapshot, "") is None
+
+
+def test_an_exact_name_wins_over_a_longer_one():
+    snapshot = screen("Mail", ["Send", "Send later"])
+    assert find_control(snapshot, "send").name == "Send"
+
+
+def test_clicking_something_that_is_not_there_is_refused_not_guessed():
+    driver = FakeDriver([screen("Notepad", ["Save"])])
+    actor = Actor(driver)
+    result = actor.run(Action("click_control", target="Delete"))
+    assert result.ok is False
+    assert "could not find" in result.message
+    assert driver.clicked == []
+
+
+def test_a_click_that_changes_nothing_is_reported_as_a_failure():
+    driver = FakeDriver([screen("Notepad", ["Save"]), screen("Notepad", ["Save"])])
+    actor = Actor(driver)
+    result = actor.run(Action("click_control", target="Save"))
+    assert result.ok is False
+    assert "did not change" in result.message
+
+
+def test_a_click_that_changes_the_screen_passes():
+    driver = FakeDriver([screen("Notepad", ["Save"]), screen("Saved", ["OK"])])
+    actor = Actor(driver)
+    result = actor.run(Action("click_control", target="Save"))
+    assert result.ok is True
+    assert driver.clicked == ["Save"]
+
+
+def test_typing_is_checked_against_the_window():
+    driver = FakeDriver([screen("Notepad", ["Text editor"]), screen("Notepad", ["Text editor", "hello حس"])])
+    actor = Actor(driver)
+    assert actor.run(Action("type_text", text="hello حس")).ok is True
+
+    driver = FakeDriver([screen("Notepad", ["Text editor"]), screen("Notepad", ["Text editor"])])
+    result = Actor(driver).run(Action("type_text", text="hello"))
+    assert result.ok is False
+    assert "not in the window" in result.message
+
+
+def test_focusing_a_window_is_verified_by_its_title():
+    driver = FakeDriver([screen("Mail", ["Inbox"]), screen("Untitled - Notepad", ["Text editor"])])
+    assert Actor(driver).run(Action("focus_window", target="Notepad")).ok is True
+
+    driver = FakeDriver([screen("Mail", ["Inbox"]), screen("Mail", ["Inbox"])])
+    result = Actor(driver).run(Action("focus_window", target="Notepad"))
+    assert result.ok is False
+    assert "did not change" in result.message
+
+
+def test_an_irreversible_action_needs_approval_and_a_changed_payload_asks_again():
+    asked: list[str] = []
+
+    def ask(plan) -> bool:
+        asked.append(plan.payload)
+        return True
+
+    approval = Approval(ask)
+    plan = plan_action(Action("type_text", text="delete everything"), screen("Notepad", []))
+    assert approval.request(plan) is True
+    assert approval.request(plan) is True, "the same payload is not asked twice"
+    assert len(asked) == 1
+
+    changed = plan_action(Action("type_text", text="delete something else"), screen("Notepad", []))
+    assert approval.request(changed) is True
+    assert len(asked) == 2, "a different payload has to be approved again"
+
+
+def test_without_a_way_to_ask_an_irreversible_action_is_refused():
+    approval = Approval(None)
+    plan = plan_action(Action("type_text", text="format the drive"), screen("Notepad", []))
+    plan.safety = Safety.IRREVERSIBLE
+    assert approval.request(plan) is False
+
+
+def test_safe_actions_do_not_ask():
+    approval = Approval(lambda plan: False)
+    assert approval.request(plan_action(Action("read_screen"), screen("Notepad", []))) is True
+
+
+def test_a_plan_states_its_expectation():
+    plan = plan_action(Action("focus_window", target="Notepad"), screen("Mail", []))
+    assert "Notepad" in plan.expectation
+    click = plan_action(Action("click_control", target="Save"), screen("Notepad", ["Save"]))
+    assert click.control is not None and click.safety == Safety.REVERSIBLE
+
+
+def test_verify_is_the_only_place_that_decides_success():
+    before = screen("A", ["x"])
+    after = screen("B", ["x", "y"])
+    plan = plan_action(Action("focus_window", target="B"), before)
+    assert verify(plan, before, after)[0] is True
+    plan = plan_action(Action("focus_window", target="C"), before)
+    assert verify(plan, before, after)[0] is False
+
+
+def test_the_five_verbs_are_understood():
+    from hiss.actions import parse
+
+    assert parse("focus Notepad").kind == "focus_window"
+    assert parse("focus Notepad").target == "Notepad"
+    assert parse("open notepad").kind == "open_app"
+    assert parse("read").kind == "read_screen"
+    assert parse("click Save").kind == "click_control"
+    assert parse("type hello حس").text == "hello حس"
+
+
+def test_a_verb_without_a_target_is_not_guessed():
+    from hiss.actions import parse
+
+    assert parse("click") is None
+    assert parse("type") is None
+    assert parse("please do something clever") is None
+    assert parse("") is None
