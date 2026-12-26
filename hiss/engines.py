@@ -64,10 +64,17 @@ CATALOG: dict[str, ModelChoice] = {
         note="Arabic: the one to use. 14 languages including Arabic, English, French.",
         url=COHERE_URL,
     ),
-    "tiny": ModelChoice("tiny", 78, "whisper", "MIT", "Fastest, least accurate. For quick drafts."),
-    "base": ModelChoice("base", 148, "whisper", "MIT", "Good English, rough Arabic. The default."),
-    "small": ModelChoice("small", 466, "whisper", "MIT", "Better on hard audio and on Arabic names."),
-    "medium": ModelChoice("medium", 1536, "whisper", "MIT", "Best quality, slow on an older machine."),
+    "tiny": ModelChoice("tiny", 78, "whisper", "MIT", "Fastest and least accurate: quick drafts, and it is rough on Arabic."),
+    "base": ModelChoice(
+        "base", 148, "whisper", "MIT",
+        "The default, because it keeps up with speech on a slow machine. On our Arabic clip it made "
+        "23.8% character errors, where small made 4.8%: it drops names and runs words together.",
+    ),
+    "small": ModelChoice(
+        "small", 466, "whisper", "MIT",
+        "Arabic that reads right: 4.8% character errors on the same clip, at about real time on one core.",
+    ),
+    "medium": ModelChoice("medium", 1536, "whisper", "MIT", "Best quality, and slow on an older machine."),
 }
 
 ORDER = ["cohere-nano", "tiny", "base", "small", "medium"]

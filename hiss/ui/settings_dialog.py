@@ -148,10 +148,12 @@ class SettingsDialog(QDialog):
         self.hotwords.setMinimumHeight(150)
         form.addRow(self._label("Words it should hear"), self.hotwords)
 
-        hint = QLabel("One word or name per line. These bias the transcription towards his names and projects.")
-        hint.setObjectName("meta")
-        hint.setWordWrap(True)
-        form.addRow("", hint)
+        self.hotwords_count = QLabel("")
+        self.hotwords_count.setObjectName("meta")
+        self.hotwords_count.setWordWrap(True)
+        form.addRow("", self.hotwords_count)
+        self.hotwords.textChanged.connect(self._count_hotwords)
+        self._count_hotwords()
 
         self._model_changed()
         return page
@@ -283,6 +285,15 @@ class SettingsDialog(QDialog):
         return page
 
     # -- helpers ---------------------------------------------------------
+
+    def _count_hotwords(self) -> None:
+        lines = [line for line in self.hotwords.toPlainText().splitlines() if line.strip()]
+        visible = 12
+        more = "" if len(lines) <= visible else " The list scrolls: it is longer than the box."
+        self.hotwords_count.setText(
+            f"{len(lines)} words, one per line, each one biasing the transcription towards his names and projects."
+            + more
+        )
 
     def _label(self, text: str) -> QLabel:
         label = QLabel(text)
