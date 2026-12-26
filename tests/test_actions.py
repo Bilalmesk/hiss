@@ -215,3 +215,23 @@ def test_a_verb_without_a_target_is_not_guessed():
     assert parse("type") is None
     assert parse("please do something clever") is None
     assert parse("") is None
+
+
+def test_a_plan_of_safe_actions_never_opens_a_dialog():
+    """The fatigue guard: if a new class starts asking, this fails."""
+    asked: list[str] = []
+    approval = Approval(lambda plan: (asked.append(plan.action.kind), True)[1])
+    driver = FakeDriver(
+        [
+            screen("Mail", ["Inbox"]),
+            screen("Untitled - Notepad", ["Text editor"]),
+            screen("Untitled - Notepad", ["Text editor"]),
+            screen("Untitled - Notepad", ["Text editor"]),
+            screen("Untitled - Notepad", ["Text editor"]),
+        ]
+    )
+    actor = Actor(driver, approval)
+    assert actor.run(Action("focus_window", target="Notepad")).ok
+    assert actor.run(Action("open_app", target="notepad")).ok
+    assert actor.run(Action("read_screen")).ok
+    assert asked == [], f"a safe action asked for approval: {asked}"

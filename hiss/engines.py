@@ -237,6 +237,32 @@ class CohereEngine:
         )
 
 
+def whisper_cache_dirs(name: str) -> list[Path]:
+    """Where faster-whisper keeps a model, which is not our models folder."""
+    home = Path.home()
+    roots = [home / ".cache" / "huggingface" / "hub"]
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            roots.append(Path(local) / "huggingface" / "hub")
+    return [root / f"models--Systran--faster-whisper-{name}" for root in roots]
+
+
+def model_present(choice: ModelChoice, models_dir: Path) -> bool:
+    """Whether the model is on this machine, wherever it lives.
+
+    Whisper models are fetched by faster-whisper into its own cache, so saying
+    "not downloaded" because our folder is empty would be a lie in the one
+    place a person looks to decide what to download.
+    """
+    local = Path(models_dir) / choice.filename
+    if local.exists() and local.stat().st_size > 0:
+        return True
+    if choice.engine == "whisper":
+        return any(path.exists() for path in whisper_cache_dirs(choice.name))
+    return False
+
+
 def ensure_model(choice: ModelChoice, models_dir: Path, on_progress=None) -> Path:
     """Fetch a model the catalog names, with real megabytes rather than a spinner."""
     import urllib.request

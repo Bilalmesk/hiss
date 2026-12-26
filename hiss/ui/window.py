@@ -23,7 +23,7 @@ from ..screen import reader
 from . import theme
 from .panes import RoomPane, ScreenPane, TranscriptPane
 from .strings import Text
-from .workers import EarsWorker, RoomWorker, ScreenWorker
+from .workers import EarsWorker, RoomWorker, ScreenWorker, VoiceWorker
 
 
 class MainWindow(QMainWindow):
@@ -235,6 +235,16 @@ class MainWindow(QMainWindow):
             screen.failed.connect(lambda message: self.screen.set_snapshot(_error_snapshot(message)))
             self._spawn(screen)
 
+    def speak_acknowledgement(self) -> None:
+        """It heard its name: say نعم؟ out loud, and show that it did."""
+        from ..voice import ACKNOWLEDGEMENT
+
+        language = "ar" if (self.settings.asr_language or "ar").startswith("ar") else "en"
+        self._voice = VoiceWorker(self.settings.models_dir, language, ACKNOWLEDGEMENT[language])
+        self._voice.spoken.connect(lambda text: self.transcript.set_state("speaking"))
+        self._voice.failed.connect(lambda message: self.transcript.set_state("error"))
+        self._voice.start()
+
     def _start_ears(self) -> None:
         ears = EarsWorker(self.settings)
         ears.level.connect(self.transcript.set_level)
@@ -242,6 +252,7 @@ class MainWindow(QMainWindow):
         ears.partial.connect(self.transcript.set_partial)
         ears.final.connect(self.transcript.add_final)
         ears.revised.connect(self.transcript.replace_last)
+        ears.woke.connect(self.speak_acknowledgement)
         ears.failed.connect(self._on_ears_failed)
         self._spawn(ears)
 

@@ -304,7 +304,7 @@ class SettingsDialog(QDialog):
         return Path(chosen or self.values.models_dir or self.settings.models_dir)
 
     def _model_present(self, choice) -> bool:
-        return (self._model_dir() / choice.filename).exists()
+        return engines.model_present(choice, self._model_dir())
 
     def _fill_table(self) -> None:
         self.table.setRowCount(0)
@@ -315,7 +315,10 @@ class SettingsDialog(QDialog):
             self.table.setItem(row, 1, QTableWidgetItem(f"{choice.size_mb} MB"))
             self.table.setItem(row, 2, QTableWidgetItem(choice.licence))
             present = self._model_present(choice)
-            state = QTableWidgetItem("ready" if present else "not downloaded")
+            where = "ready" if present else "not downloaded"
+            if present and choice.engine == "whisper" and not (self._model_dir() / choice.filename).exists():
+                where = "ready (in the whisper cache)"
+            state = QTableWidgetItem(where)
             if not present:
                 state.setForeground(Qt.GlobalColor.gray)
             self.table.setItem(row, 3, state)

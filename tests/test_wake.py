@@ -52,3 +52,33 @@ def test_empty_input_is_not_a_wake():
     wake = WakeWord()
     assert wake.match("") is None
     assert wake.match("   ") is None
+
+
+def test_hearing_only_the_name_asks_it_to_answer():
+    """The first turn of the loop: it hears حس, so it says نعم؟"""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from hiss.audio.ears import Heard
+    from hiss.config import Settings
+    from hiss.ui.workers import EarsWorker
+
+    QApplication.instance() or QApplication([])
+    worker = EarsWorker(Settings(wake=True))
+    woke: list[int] = []
+    finals: list[str] = []
+    worker.woke.connect(lambda: woke.append(1))
+    worker.final.connect(lambda text, language, seconds: finals.append(text))
+
+    worker._heard(Heard("حس", "ar", 1.0, 0.1))
+    assert woke == [1], "hearing the name alone should make it answer"
+    assert finals == ["حس"], "the transcript still shows what he said"
+
+    worker._heard(Heard("حس افتح المتصفح", "ar", 1.5, 0.1))
+    assert len(finals) == 1, "a command is a command, not an acknowledgement"
+    assert woke == [1]
+
+    worker._heard(Heard("الجو بارد اليوم", "ar", 1.5, 0.1))
+    assert len(finals) == 1, "a sentence without the name is not for it"

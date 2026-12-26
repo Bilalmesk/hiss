@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtGui import QImage
 
 from ..audio.asr import Whisper, bias_prompt, load_hotwords
@@ -39,6 +39,7 @@ class EarsWorker(QObject):
     partial = Signal(str, str)
     final = Signal(str, str, float)
     revised = Signal(str)
+    woke = Signal()
     failed = Signal(str)
 
     def __init__(self, settings: Settings):
@@ -90,9 +91,14 @@ class EarsWorker(QObject):
 
     def _heard(self, heard) -> None:
         """Only sentences that start with the name reach the transcript."""
-        if self._wake is not None and not self._wake.hears_name(heard.text):
-            self.state.emit("listening")
-            return
+        if self._wake is not None:
+            command = self._wake.match(heard.text)
+            if command is None:
+                self.state.emit("listening")
+                return
+            if not command.strip():
+                # He said the name and nothing else: answer him.
+                self.woke.emit()
         text, _ = correct_names(heard.text)
         self.final.emit(text, heard.language, heard.audio_seconds)
 
@@ -135,6 +141,34 @@ class EarsWorker(QObject):
             self._ears.stop()
         if self._pipeline is not None and self._pipeline.executor is not None:
             self._pipeline.executor.stop()
+
+
+class VoiceWorker(QThread):
+    """The mouth, loaded once and used for short replies.
+
+    Piper is small enough to keep in memory, and loading it takes a moment, so
+    it is loaded on the first reply rather than at launch: a person who never
+    turns the voice on should not pay for it.
+    """
+
+    spoken = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, models_dir, language: str = "ar", text: str = ""):
+        super().__init__()
+        self.models_dir = models_dir
+        self.language = language
+        self.text = text
+
+    def run(self) -> None:
+        try:
+            from ..voice import Voice, ensure_voice
+
+            path = ensure_voice(self.language, self.models_dir)
+            Voice(path, language=self.language).speak(self.text)
+            self.spoken.emit(self.text)
+        except Exception as exc:
+            self.failed.emit(str(exc))
 
 
 class RoomWorker(QObject):
