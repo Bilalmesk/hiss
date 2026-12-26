@@ -40,9 +40,8 @@ def test_notepad_round_trip():
         typed = actor.run(Action("type_text", text="hiss typed this"))
         assert typed.ok, typed.message
 
-        snapshot = driver.snapshot()
-        assert "hiss typed this" in snapshot.window or any(
-            "hiss typed this" in control.name for control in snapshot.controls
-        ), "the text is not in the window after typing it"
+        # A document keeps its text in the control's value, not in its name:
+        # the same place the app's own verification reads it from.
+        assert "hiss typed this" in driver.text_in_window(), "the text is not in the window after typing it"
     finally:
         editor.terminate()
