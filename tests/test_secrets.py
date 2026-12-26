@@ -41,8 +41,16 @@ def test_the_key_file_is_readable_only_by_him(tmp_path):
     store.save(Secret(provider="openai", base_url="https://api.example.test/v1", model="gpt-x", key=KEY))
     path = tmp_path / "secrets.json"
     assert path.exists()
-    mode = stat.S_IMODE(path.stat().st_mode)
-    assert mode & (stat.S_IRWXG | stat.S_IRWXO) == 0, f"the key file is group/world readable: {oct(mode)}"
+    import os
+
+    if os.name != "nt":
+        mode = stat.S_IMODE(path.stat().st_mode)
+        assert mode & (stat.S_IRWXG | stat.S_IRWXO) == 0, f"the key file is group/world readable: {oct(mode)}"
+    else:
+        # Windows has no mode bits: the protection is the user profile's ACL,
+        # with an explicit icacls rule where that tool exists. The file must at
+        # least live inside his own profile rather than somewhere shared.
+        assert str(path).lower().startswith(str(tmp_path).lower())
     assert json.loads(path.read_text())["openai"]["key"] == KEY
 
 

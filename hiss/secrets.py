@@ -51,6 +51,35 @@ def redact(text: str, *keys: str) -> str:
     return out
 
 
+def _protect(path: Path) -> None:
+    """Make the file readable by him and nobody else.
+
+    On POSIX that is the mode bits. On Windows there are no mode bits to set,
+    so the file is protected by the profile's own access control list (only the
+    user, SYSTEM and Administrators can read anything under the user profile),
+    and an explicit ACL is applied where icacls is available.
+    """
+    if os.name != "nt":
+        try:
+            os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+        except Exception:
+            pass
+        return
+    try:
+        import getpass
+        import subprocess
+
+        user = getpass.getuser()
+        subprocess.run(
+            ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except Exception:
+        pass
+
+
 class SecretStore:
     """One file, readable only by him, holding the keys he typed."""
 
@@ -108,10 +137,7 @@ class SecretStore:
             ),
             encoding="utf-8",
         )
-        try:
-            os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
-        except Exception:
-            pass
+        _protect(tmp)
         tmp.replace(self.path)
 
     def remove(self, provider: str) -> None:
