@@ -26,7 +26,9 @@ def test_notepad_round_trip():
     editor = subprocess.Popen(["notepad.exe"])
     try:
         time.sleep(3.0)
-        driver = WindowsDriver()
+        # Pinned to Notepad: on a build runner the agent's console keeps the
+        # focus, and a test that depends on the runner's focus tests the runner.
+        driver = WindowsDriver(window="Notepad")
         actor = Actor(driver, Approval(lambda plan: True))
 
         focused = actor.run(Action("focus_window", target="Notepad"))

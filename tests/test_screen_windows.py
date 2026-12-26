@@ -28,7 +28,7 @@ def test_reads_a_real_window():
         deadline = time.time() + 15
         snapshot = None
         while time.time() < deadline:
-            snapshot = windows.read()
+            snapshot = windows.read(window="Notepad")
             if snapshot.controls and any(control.name for control in snapshot.controls):
                 break
             time.sleep(1.0)

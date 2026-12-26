@@ -40,17 +40,28 @@ def _rect(control) -> tuple[int, int, int, int]:
         return 0, 0, 0, 0
 
 
-def read(max_depth: int = 8, max_controls: int = 80) -> Snapshot:
+def read(max_depth: int = 8, max_controls: int = 80, window: str | None = None) -> Snapshot:
+    """The focused window's controls, or a named window's when one is given.
+
+    Naming the window matters on a machine where something else holds focus,
+    which includes every build runner: a test that depends on the runner's
+    focus is a test of the runner, not of Hiss.
+    """
     import uiautomation as auto
 
     auto.SetGlobalSearchTimeout(0.6)
-    focused = auto.GetFocusedControl()
-    if focused is None:
-        return Snapshot(backend="uia", note="no focused control")
-    try:
-        top = focused.GetTopLevelControl() or focused
-    except Exception:
-        top = focused
+    if window:
+        top = auto.WindowControl(searchDepth=1, SubName=window)
+        if not top.Exists(0.6, 0.3):
+            return Snapshot(backend="uia", note=f"no window matching {window!r}")
+    else:
+        focused = auto.GetFocusedControl()
+        if focused is None:
+            return Snapshot(backend="uia", note="no focused control")
+        try:
+            top = focused.GetTopLevelControl() or focused
+        except Exception:
+            top = focused
 
     out: list[Control] = []
     visited = 0

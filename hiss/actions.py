@@ -237,7 +237,14 @@ class Actor:
         if not done:
             return Result(False, f"{action.describe()} did not happen")
         after = self.driver.snapshot()
-        ok, reason = verify(plan, before, after)
+        if action.kind == "type_text" and hasattr(self.driver, "text_in_window"):
+            # A document's text is in its value, not in the name of a control.
+            typed = action.text.strip()
+            readable = self.driver.text_in_window() or ""
+            ok = bool(typed) and typed in readable
+            reason = "" if ok else "the text is not in the window"
+        else:
+            ok, reason = verify(plan, before, after)
         self.log.append(f"{action.describe()} -> {'ok' if ok else 'unexpected: ' + reason}")
         if not ok:
             return Result(False, f"{action.describe()}: {reason}", detail=reason)
@@ -258,12 +265,20 @@ class Actor:
 
 
 class WindowsDriver:
-    """The real one, through UI Automation: the same tree the screen pane reads."""
+    """The real one, through UI Automation: the same tree the screen pane reads.
+
+    `window` pins the driver to one window by title. Left empty it follows the
+    focused window, which is what the app does; pinned, it is what a test needs
+    on a machine where something else owns the focus.
+    """
+
+    def __init__(self, window: str | None = None):
+        self.window = window
 
     def snapshot(self) -> Snapshot:
         from .screen import reader
 
-        return reader.read()
+        return reader.read(window=self.window)
 
     def focus_window(self, title: str) -> bool:
         import uiautomation as auto
@@ -287,19 +302,58 @@ class WindowsDriver:
         except Exception:
             return False
 
+    def _element(self, name: str):
+        """The element behind a control, found by name inside the window."""
+        import uiautomation as auto
+
+        root = auto.WindowControl(searchDepth=1, SubName=self.window) if self.window else None
+        if root is not None and not root.Exists(0.5, 0.2):
+            return None
+        search = root if root is not None else auto.GetFocusedControl().GetTopLevelControl()
+        if search is None:
+            return None
+        element = search.Control(searchFromControl=search, Name=name)
+        return element if element.Exists(0.5, 0.2) else None
+
     def click(self, control: Control | None) -> bool:
         if control is None:
             return False
-        import uiautomation as auto
-
-        element = auto.ControlFromPoint(control.x + max(1, control.w // 2), control.y + max(1, control.h // 2))
+        element = self._element(control.name)
         if element is None:
             return False
         element.Click(simulateMove=False)
         return True
 
     def type_text(self, text: str) -> bool:
+        """Type into the window this driver is pointed at, not wherever focus is."""
         import uiautomation as auto
 
+        if self.window:
+            root = auto.WindowControl(searchDepth=1, SubName=self.window)
+            if not root.Exists(0.5, 0.2):
+                return False
+            root.SendKeys(text, waitTime=0.02)
+            return True
         auto.SendKeys(text, waitTime=0.02)
         return True
+
+    def text_in_window(self) -> str:
+        """Everything readable in the window: control names and their values."""
+        import uiautomation as auto
+
+        root = auto.WindowControl(searchDepth=1, SubName=self.window) if self.window else None
+        if root is None or not root.Exists(0.5, 0.2):
+            return ""
+        parts = []
+        for control in root.GetChildren():
+            try:
+                parts.append(control.Name or "")
+            except Exception:
+                continue
+            try:
+                value = control.GetValuePattern().Value
+                if value:
+                    parts.append(value)
+            except Exception:
+                pass
+        return " ".join(parts)
