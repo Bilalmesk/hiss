@@ -31,6 +31,8 @@ from PySide6.QtWidgets import (
 from .. import engines
 from ..audio.asr import load_hotwords
 from ..config import Settings
+from ..remote import NOTICE, RemoteModel
+from ..secrets import Secret, SecretStore, mask
 from ..settings_store import SettingsStore, Stored
 from . import theme
 
@@ -146,6 +148,46 @@ class SettingsDialog(QDialog):
 
         root.addLayout(form)
 
+        # -- the remote model, and the sentence that has to come with it -----
+        remote_title = QLabel("Remote model (optional)")
+        remote_title.setFont(theme.latin_font(13, QFont.Weight.DemiBold))
+        root.addWidget(remote_title)
+
+        notice = QLabel(NOTICE)
+        notice.setWordWrap(True)
+        notice.setStyleSheet(f"color: {theme.WARN.name()};")
+        notice.setFont(theme.latin_font(11))
+        root.addWidget(notice)
+
+        self._secrets = SecretStore(self.settings.home)
+        existing = self._secrets.get("openai")
+        remote_form = QFormLayout()
+        remote_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        self.base_url = QLineEdit(existing.base_url if existing else "")
+        self.base_url.setPlaceholderText("https://api.example.com/v1")
+        self.remote_model = QLineEdit(existing.model if existing else "")
+        self.remote_model.setPlaceholderText("the model name the provider uses")
+        self.api_key = QLineEdit()
+        self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key.setPlaceholderText(
+            f"stored: {mask(existing.key)}" if existing and existing.key else "paste the key here"
+        )
+        self.remote_test = QPushButton("Test")
+        self.remote_test.clicked.connect(self._test_remote)
+        self.remote_note = QLabel("")
+        self.remote_note.setObjectName("meta")
+        self.remote_note.setWordWrap(True)
+        key_row = QWidget()
+        key_layout = QHBoxLayout(key_row)
+        key_layout.setContentsMargins(0, 0, 0, 0)
+        key_layout.addWidget(self.api_key, 1)
+        key_layout.addWidget(self.remote_test)
+        remote_form.addRow(self._label("Base URL"), self.base_url)
+        remote_form.addRow(self._label("Model"), self.remote_model)
+        remote_form.addRow(self._label("Key"), key_row)
+        remote_form.addRow("", self.remote_note)
+        root.addLayout(remote_form)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
@@ -198,6 +240,26 @@ class SettingsDialog(QDialog):
     def _open_models_dir(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(self.models_dir.text()).expanduser())))
 
+    def _remote_secret(self) -> Secret:
+        typed = self.api_key.text().strip()
+        existing = self._secrets.get("openai")
+        key = typed or (existing.key if existing else "")
+        return Secret(
+            provider="openai",
+            base_url=self.base_url.text().strip(),
+            model=self.remote_model.text().strip(),
+            key=key,
+        )
+
+    def _test_remote(self) -> None:
+        secret = self._remote_secret()
+        if not secret.key:
+            self.remote_note.setText("no key yet: nothing is sent anywhere until one is saved")
+            return
+        self.remote_note.setText("sending one small request...")
+        result = RemoteModel(secret).test()
+        self.remote_note.setText(result.detail)
+
     def _save(self) -> None:
         self.store.save(
             Stored(
@@ -212,6 +274,9 @@ class SettingsDialog(QDialog):
                 screen=self.values.screen,
             )
         )
+        secret = self._remote_secret()
+        if secret.key and secret.base_url:
+            self._secrets.save(secret)
         path = hotwords_path(self.settings)
         words = [line.strip() for line in self.hotwords.toPlainText().splitlines() if line.strip()]
         try:
