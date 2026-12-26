@@ -38,6 +38,8 @@ class Settings:
     partial_ms: int = 900          # start showing a live guess this early
     partial_window_s: float = 6.0  # never re-transcribe more than this much audio
     strip_tashkeel: bool = True    # Arabic reads better without the vowel marks
+    arabic_digits: str = "western" # western (0123) or arabic (٠١٢٣)
+    hotwords_file: str = ""        # names and words to bias towards; default file if empty
 
     # Eyes on the room
     camera: str = "0"              # device index, or a path to a video file

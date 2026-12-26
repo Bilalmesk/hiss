@@ -52,8 +52,7 @@ def main() -> int:
         image = window.grab()
         image.save(str(target))
         print(f"saved {target} ({image.width()}x{image.height()})")
-        for worker in window._workers:
-            worker.stop()
+        window.close()
         app.quit()
 
     QTimer.singleShot(int(known.after * 1000), shoot)

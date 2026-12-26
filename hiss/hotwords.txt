@@ -1,0 +1,25 @@
+# Words Hiss should hear the way Bilal says them.
+#
+# Whisper takes these as a hint, not a rule: they bias what it hears without
+# forcing it to hear them. One per line, edit freely. Names, app names and
+# project words go here; nothing here is sent anywhere.
+حس
+Hiss
+بلال
+Bilal
+مسكين
+Meskine
+أونو
+Uno
+دستور
+Dastur
+مداد
+Midad
+حلقة
+Halqa
+شوتفورج
+Shotforge
+سونيك ستيكر
+Sonicsticker
+وجدة
+Oujda

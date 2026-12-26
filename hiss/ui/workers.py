@@ -8,12 +8,13 @@ the difference between a demo and something you leave open.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QImage
 
-from ..audio.asr import Whisper
+from ..audio.asr import Whisper, bias_prompt, load_hotwords
 from ..audio.capture import open_source
 from ..audio.ears import AsyncTranscriber, Ears, EarsPipeline, Sink
 from ..audio.vad import SileroVad
@@ -40,6 +41,11 @@ class EarsWorker(QObject):
         super().__init__()
         self.settings = settings
         self._ears: Ears | None = None
+        self._pipeline: EarsPipeline | None = None
+
+    def _hotwords(self) -> list[str]:
+        path = self.settings.hotwords_file or str(Path(__file__).resolve().parent.parent / "hotwords.txt")
+        return load_hotwords(path)
 
     def run(self) -> None:
         try:
@@ -49,6 +55,7 @@ class EarsWorker(QObject):
                 model_size=self.settings.asr_model,
                 compute=self.settings.asr_compute,
                 language=self.settings.asr_language,
+                initial_prompt=bias_prompt(self._hotwords()),
             )
             source = open_source(self.settings.mic)
             sink = Sink(
@@ -60,6 +67,7 @@ class EarsWorker(QObject):
             )
             pipeline = EarsPipeline(vad, asr, self.settings, sink)
             pipeline.executor = AsyncTranscriber(asr, sink, clean=pipeline._clean)
+            self._pipeline = pipeline
             self._ears = Ears(source, pipeline)
             self._ears.run()
             pipeline.executor.stop()
@@ -70,6 +78,8 @@ class EarsWorker(QObject):
     def stop(self) -> None:
         if self._ears is not None:
             self._ears.stop()
+        if self._pipeline is not None and self._pipeline.executor is not None:
+            self._pipeline.executor.stop()
 
 
 class RoomWorker(QObject):

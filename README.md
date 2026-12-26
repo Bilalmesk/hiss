@@ -110,6 +110,31 @@ pytest
   reads the focused window, and insists on named controls. The screen sense is
   the one part that cannot be checked on a build machine.
 
+## Arabic, measured
+
+`scripts/measure_arabic.py` scores settings against a reference transcript
+instead of claiming an improvement. On one 17 s clip, Whisper base, this
+machine:
+
+| Setting | Character error rate |
+| --- | --- |
+| plain | 15.6% |
+| + bias list (`hiss/hotwords.txt`) | 13.9% |
+| + bias list, diacritics stripped | 13.9% |
+| + bias list, diacritics stripped, Western digits | 13.9% |
+
+The bias list is a file of names and project words he can edit; it is passed to
+Whisper as an `initial_prompt`, so it nudges what the model hears without
+forcing it. It buys about 11% relative on this clip. The name in the same clip
+came out as حسن with base and as حس with small: that is the model, not the
+audio, and no bias list fixes a word the model is not hearing.
+
+## Getting off Python
+
+Python is right for the models and wrong for the thing you double-click. The
+plan to move to a native Windows shell with the same ONNX files, an installer
+and no console window is in [docs/leaving-python.md](docs/leaving-python.md).
+
 ## What is deliberately not here yet
 
 - No wake word, no spoken replies, no acting on your PC. Each of those is easy

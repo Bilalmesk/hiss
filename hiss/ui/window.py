@@ -158,7 +158,7 @@ class MainWindow(QMainWindow):
                 pass
         for thread in self._threads:
             thread.quit()
-            thread.wait(2500)
+            thread.wait(5000)
         super().closeEvent(event)
 
 
