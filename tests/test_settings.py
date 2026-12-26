@@ -78,3 +78,24 @@ def test_darija_primes_the_model_without_pretending_to_be_a_model():
     assert "حس" in prompt
     assert initial_prompt_for("ar", ["حس"]) == "حس"
     assert initial_prompt_for("auto", []) is None
+
+
+def test_the_engine_output_is_parsed_into_words():
+    from hiss.engines import _words_from_output
+
+    output = """
+  [   0.00 ->    2.00] مرحبا انا حسن
+words: 3
+  [   0.24 ->    1.01] مرحبا
+  [   1.13 ->    1.47] انا
+  [   1.47 ->    1.85] حسن
+"""
+    # The segment line repeats the sentence, so taking every bracketed line
+    # would double the text. Only the words block counts.
+    assert _words_from_output(output) == "مرحبا انا حسن"
+
+
+def test_plain_text_output_is_not_lost():
+    from hiss.engines import _words_from_output
+
+    assert _words_from_output("مرحبا انا حس") == "مرحبا انا حس"

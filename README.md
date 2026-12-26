@@ -110,6 +110,34 @@ pytest
   reads the focused window, and insists on named controls. The screen sense is
   the one part that cannot be checked on a build machine.
 
+## Settings
+
+Everything is in the window's Settings button now, not in flags: the model
+(with its real size, licence and whether it is already downloaded), the engine,
+the language, the microphone, the camera, the models folder, the wake word, and
+the words it should hear (editable there, saved to `hotwords.txt`). Choices are
+written to `settings.json` in your data folder and read back at launch. A flag
+on the command line still beats a stored choice.
+
+The model catalog and the Arabic engine choice are taken from
+[Midad](https://github.com/Bilalmesk/midad), whose `docs/measurements.md` has
+the numbers behind them.
+
+### Arabic engines, measured here
+
+Same 5.7 s clip, same reference, text normalised before scoring, one core:
+
+| Engine | Character error rate | Speed on this machine |
+| --- | --- | --- |
+| whisper `base` | 23.8% | 5.7x real time |
+| whisper `small` | 4.8% | 1.0x real time |
+| Cohere nano (transcribe-cli) | 4.8% | 0.9x real time |
+
+Cohere nano matches `small` on this clip and was far ahead of it on Midad's own
+clips, but it is not faster here, so `base` stays the default for live use and
+Cohere nano is the choice when Arabic quality matters more than latency. The
+engine that ran is always shown.
+
 ## Arabic, measured
 
 `scripts/measure_arabic.py` scores settings against a reference transcript

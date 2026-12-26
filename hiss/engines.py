@@ -176,11 +176,21 @@ def engine_available(engine: str) -> tuple[bool, str]:
 class CohereEngine:
     """Cohere Transcribe 2.0 nano through transcribe-cli, for Arabic."""
 
-    def __init__(self, cli: Path, model_path: Path, threads: int = 0, language: str | None = None):
+    def __init__(
+        self,
+        cli: Path,
+        model_path: Path,
+        threads: int = 0,
+        language: str | None = None,
+        hotwords: list[str] | None = None,
+        prompt: str | None = None,
+    ):
         self.cli = Path(cli)
         self.model_path = Path(model_path)
         self.threads = threads or max(1, min(8, os.cpu_count() or 1))
         self.language = language
+        self.hotwords = list(hotwords or [])
+        self.prompt = prompt
 
     def transcribe(self, audio: np.ndarray, language: str | None = None, beam_size: int | None = None) -> Transcript:
         audio = np.asarray(audio, dtype=np.float32).reshape(-1)
@@ -206,6 +216,12 @@ class CohereEngine:
             chosen = whisper_language(language or self.language)
             if chosen:
                 args += ["-l", chosen]
+            # The same bias list the whisper path uses, in the form this engine
+            # takes: custom terms, most important first.
+            if self.hotwords:
+                args += ["--vocabulary", ",".join(self.hotwords[:24])]
+            if self.prompt:
+                args += ["--prompt", self.prompt]
             args.append(str(wav_path))
             result = subprocess.run(args, capture_output=True, text=True, timeout=120)
             if result.returncode != 0:
@@ -257,11 +273,17 @@ def _words_from_output(output: str) -> str:
     import re
 
     pattern = re.compile(r"^\s*\[\s*([0-9]+(?:\.[0-9]+)?)\s*->\s*([0-9]+(?:\.[0-9]+)?)\]\s*(.+?)\s*$")
-    words = []
-    for line in output.splitlines():
-        match = pattern.match(line)
-        if match:
-            words.append(match.group(3))
+    lines = output.splitlines()
+    # The segment line and the word lines look the same; the "words: N" marker
+    # says where the per-word block starts, and only that block is wanted or
+    # every sentence would be doubled.
+    marker = next((i for i, line in enumerate(lines) if line.strip().lower().startswith("words:")), None)
+    block = lines[marker + 1 :] if marker is not None else lines
+    words = [match.group(3) for line in block if (match := pattern.match(line))]
     if words:
         return " ".join(words).strip()
+    if marker is not None:
+        header = [match.group(3) for line in lines[:marker] if (match := pattern.match(line))]
+        if header:
+            return header[0].strip()
     return output.strip()

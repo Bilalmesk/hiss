@@ -56,7 +56,13 @@ class EarsWorker(QObject):
             ok, detail = engine_available("midad")
             if ok:
                 path = ensure_model(choice, self.settings.models_dir)
-                return CohereEngine(Path(detail), path, language=self.settings.asr_language)
+                return CohereEngine(
+                    Path(detail),
+                    path,
+                    language=self.settings.asr_language,
+                    hotwords=self._hotwords(),
+                    prompt=None if self.settings.asr_language != "ar-darija" else initial_prompt_for("ar-darija"),
+                )
             self.failed.emit(f"{detail}. Falling back to whisper, which is not as good on Arabic.")
         return Whisper(
             model_size=self.settings.asr_model,
