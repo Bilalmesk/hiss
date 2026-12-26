@@ -77,8 +77,8 @@ def test_hearing_only_the_name_asks_it_to_answer():
     assert finals == ["حس"], "the transcript still shows what he said"
 
     worker._heard(Heard("حس افتح المتصفح", "ar", 1.5, 0.1))
-    assert len(finals) == 1, "a command is a command, not an acknowledgement"
-    assert woke == [1]
+    assert len(finals) == 2, "a command is a command, not an acknowledgement"
+    assert woke == [1], "a command does not make it say نعم؟"
 
     worker._heard(Heard("الجو بارد اليوم", "ar", 1.5, 0.1))
-    assert len(finals) == 1, "a sentence without the name is not for it"
+    assert len(finals) == 2, "a sentence without the name is not for it"
