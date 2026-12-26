@@ -19,7 +19,7 @@ from ..audio.capture import open_source
 from ..audio.ears import AsyncTranscriber, Ears, EarsPipeline, Sink
 from ..audio.vad import SileroVad
 from ..config import Settings
-from ..engines import CATALOG, CohereEngine, engine_available, ensure_model
+from ..engines import CATALOG, CohereEngine, engine_available, ensure_model, initial_prompt_for
 from ..models import ensure
 from ..screen import reader
 from ..wake import WakeWord
@@ -62,7 +62,7 @@ class EarsWorker(QObject):
             model_size=self.settings.asr_model,
             compute=self.settings.asr_compute,
             language=self.settings.asr_language,
-            initial_prompt=bias_prompt(self._hotwords()),
+            initial_prompt=initial_prompt_for(self.settings.asr_language, self._hotwords()),
         )
 
     def _heard(self, heard) -> None:

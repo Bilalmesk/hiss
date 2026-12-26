@@ -68,3 +68,13 @@ def test_the_arabic_model_is_the_one_that_uses_the_other_engine():
 def test_an_unknown_model_falls_back_to_whisper():
     ok, detail = engines.engine_available("whisper")
     assert ok and "faster-whisper" in detail
+
+
+def test_darija_primes_the_model_without_pretending_to_be_a_model():
+    from hiss.engines import DARIJA_PROMPT, initial_prompt_for
+
+    prompt = initial_prompt_for("ar-darija", ["حس"])
+    assert DARIJA_PROMPT in prompt
+    assert "حس" in prompt
+    assert initial_prompt_for("ar", ["حس"]) == "حس"
+    assert initial_prompt_for("auto", []) is None

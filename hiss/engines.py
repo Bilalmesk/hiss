@@ -113,6 +113,26 @@ def is_experimental(code: str | None) -> bool:
     return bool(code) and code in ("ar-darija",)
 
 
+# Moroccan Arabic, used only as a hint to the model that the speaker is not
+# speaking formal Arabic. It is not a dialect model and it does not make one:
+# it nudges the vocabulary towards darija words. Unmeasured until there is a
+# recording of him actually speaking it.
+DARIJA_PROMPT = "هاد الكلام بالدارجة المغربية. كيف داير الحال؟ بغيت نمشي، واش عندك شي حاجة."
+
+
+def initial_prompt_for(language: str | None, hotwords: list[str] | None = None) -> str | None:
+    """What to tell the model before it listens: his words, and the dialect."""
+    from .audio.asr import bias_prompt
+
+    parts = []
+    if language == "ar-darija":
+        parts.append(DARIJA_PROMPT)
+    bias = bias_prompt(hotwords or [])
+    if bias:
+        parts.append(bias)
+    return " ".join(parts) if parts else None
+
+
 def find_transcribe_cli() -> Path | None:
     """The Arabic engine, if it is on this machine.
 
