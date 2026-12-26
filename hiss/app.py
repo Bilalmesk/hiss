@@ -18,6 +18,7 @@ def parse_args(argv: list[str] | None = None) -> Settings:
     parser.add_argument("--mic", default="default", help="microphone name/index, or a recording to play instead")
     parser.add_argument("--camera", default="0", help="camera index, or a video file to play instead")
     parser.add_argument("--screen", default="auto", choices=["auto", "off"], help="read the focused window")
+    parser.add_argument("--wake", action="store_true", help="only answer sentences that start with حس")
     parser.add_argument("--model", default="base", help="whisper size: tiny, base, small, medium, large-v3")
     parser.add_argument("--language", default=None, help="pin the spoken language, e.g. ar or en")
     parser.add_argument("--compute", default="auto", help="auto, int8, float16 or float32")
@@ -33,6 +34,7 @@ def parse_args(argv: list[str] | None = None) -> Settings:
         asr_language=args.language,
         asr_compute=args.compute,
         ui_lang=args.ui_lang,
+        wake=args.wake,
     )
     if args.home:
         settings.home = Path(args.home).expanduser()

@@ -54,6 +54,9 @@ class Settings:
     screen_max_controls: int = 80
     screen_max_depth: int = 8
 
+    # Wake word: حس, heard in the transcript rather than by a separate model
+    wake: bool = False
+
     # Interface
     ui_lang: str = "auto"  # auto | en | ar
 

@@ -21,6 +21,7 @@ from ..audio.vad import SileroVad
 from ..config import Settings
 from ..models import ensure
 from ..screen import reader
+from ..wake import WakeWord
 from ..vision.camera import Camera
 from ..vision.detector import Detector
 
@@ -42,6 +43,14 @@ class EarsWorker(QObject):
         self.settings = settings
         self._ears: Ears | None = None
         self._pipeline: EarsPipeline | None = None
+        self._wake = WakeWord() if settings.wake else None
+
+    def _heard(self, heard) -> None:
+        """Only sentences that start with the name reach the transcript."""
+        if self._wake is not None and not self._wake.hears_name(heard.text):
+            self.state.emit("listening")
+            return
+        self.final.emit(heard.text, heard.language, heard.audio_seconds)
 
     def _hotwords(self) -> list[str]:
         path = self.settings.hotwords_file or str(Path(__file__).resolve().parent.parent / "hotwords.txt")
@@ -62,7 +71,7 @@ class EarsWorker(QObject):
                 on_level=self.level.emit,
                 on_state=self.state.emit,
                 on_partial=lambda text, language: self.partial.emit(text, language),
-                on_final=lambda heard: self.final.emit(heard.text, heard.language, heard.audio_seconds),
+                on_final=self._heard,
                 on_error=self.failed.emit,
             )
             pipeline = EarsPipeline(vad, asr, self.settings, sink)
