@@ -44,7 +44,10 @@ class ApprovalDialog(QDialog):
         root.addWidget(expectation)
 
         if plan.payload:
-            what = QLabel("Exactly what will be used:" if plan.safety != Safety.IRREVERSIBLE else "This cannot be undone. Exactly this will be used:")
+            if plan.safety == Safety.IRREVERSIBLE:
+                what = QLabel("This cannot be undone. Exactly this will be used:")
+            else:
+                what = QLabel("You can undo this. Exactly what will be used:")
             what.setObjectName("meta")
             root.addWidget(what)
             payload = QLabel(plan.payload)

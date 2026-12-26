@@ -27,6 +27,37 @@ from typing import Callable, Protocol
 from .screen.tree import Control, Snapshot
 
 
+# A click is reversible unless the control's own name says it leaves the machine
+# or destroys something. Typing is always reversible: text can be undone, and a
+# dialog that calls typing irreversible teaches him to press yes without reading.
+DESTRUCTIVE = (
+    "delete",
+    "remove",
+    "erase",
+    "format",
+    "uninstall",
+    "send",
+    "submit",
+    "buy",
+    "pay",
+    "purchase",
+    "confirm order",
+    "transfer",
+    "\u062d\u0630\u0641",
+    "\u0625\u0631\u0633\u0627\u0644",
+    "\u0627\u0634\u062a\u0631",
+    "\u062f\u0641\u0639",
+)
+
+
+def classify_click(name: str) -> str:
+    lowered = (name or "").strip().lower()
+    for word in DESTRUCTIVE:
+        if word in lowered:
+            return Safety.IRREVERSIBLE
+    return Safety.REVERSIBLE
+
+
 class Safety:
     SAFE = "safe"                  # runs, and is listed in the transcript
     REVERSIBLE = "reversible"      # runs, and offers an undo
@@ -124,7 +155,7 @@ def plan_action(action: Action, snapshot: Snapshot) -> Plan:
         return Plan(
             action,
             f"the screen changes after clicking \u201c{control.name}\u201d",
-            Safety.REVERSIBLE,
+            classify_click(control.name),
             control=control,
             payload=f"{control.name}|{control.role}",
         )

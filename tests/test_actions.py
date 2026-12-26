@@ -119,6 +119,20 @@ def test_focusing_a_window_is_verified_by_its_title():
     assert "did not change" in result.message
 
 
+def test_typing_is_reversible_and_says_so():
+    plan = plan_action(Action("type_text", text="hello"), screen("Notepad", []))
+    assert plan.safety == Safety.REVERSIBLE
+
+
+def test_only_a_destructive_click_is_a_stop():
+    plan = plan_action(Action("click_control", target="Save"), screen("Notepad", ["Save"]))
+    assert plan.safety == Safety.REVERSIBLE
+    plan = plan_action(Action("click_control", target="Delete"), screen("Notepad", ["Delete"]))
+    assert plan.safety == Safety.IRREVERSIBLE
+    plan = plan_action(Action("click_control", target="\u062d\u0630\u0641"), screen("Notepad", ["\u062d\u0630\u0641"]))
+    assert plan.safety == Safety.IRREVERSIBLE
+
+
 def test_an_irreversible_action_needs_approval_and_a_changed_payload_asks_again():
     asked: list[str] = []
 
