@@ -38,6 +38,12 @@ class ApprovalDialog(QDialog):
         headline.setWordWrap(True)
         root.addWidget(headline)
 
+        if plan.reason:
+            why = QLabel(f"Why it is asking: {plan.reason}")
+            why.setWordWrap(True)
+            why.setStyleSheet(f"color: {theme.WARN.name()};")
+            root.addWidget(why)
+
         expectation = QLabel(f"Expected afterwards: {plan.expectation}")
         expectation.setObjectName("meta")
         expectation.setWordWrap(True)

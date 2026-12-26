@@ -1,16 +1,17 @@
 """The settings window: the things a person can actually choose.
 
-Bilal's complaint was that there was no model input and no configuration, and
-he was right: everything was a command-line flag. This is the surface. What it
-shows is deliberately blunt: the real size of each model, what each one is good
-at, and a label on the dialect rather than a promise.
+Bilal's complaint was that there was no model input and no configuration, and he
+was right: everything was a command-line flag. This is the surface, split into
+tabs so it stays readable: the senses, the models (with their real sizes, a
+download that shows progress and a remove), and the optional remote provider
+with the sentence that has to come with it.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -24,6 +25,9 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -41,34 +45,70 @@ def hotwords_path(settings: Settings) -> Path:
     return Path(settings.hotwords_file or Path(__file__).resolve().parent.parent / "hotwords.txt")
 
 
+class DownloadWorker(QThread):
+    """A model download, off the interface thread, with real megabytes."""
+
+    progress = Signal(int, str)
+    finished_ok = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, choice, directory: Path):
+        super().__init__()
+        self.choice = choice
+        self.directory = directory
+
+    def run(self) -> None:
+        try:
+            path = engines.ensure_model(self.choice, self.directory, self.progress.emit)
+            self.finished_ok.emit(str(path))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class SettingsDialog(QDialog):
     def __init__(self, settings: Settings, store: SettingsStore, text, parent=None):
         super().__init__(parent)
         self.settings = settings
         self.store = store
         self.text = text
-        self.setWindowTitle("Settings · الإعدادات")
-        self.setMinimumWidth(640)
         self.values = store.load()
+        self._secrets = SecretStore(settings.home)
+        self._worker: DownloadWorker | None = None
+
+        self.setWindowTitle("Settings · الإعدادات")
+        self.setMinimumWidth(760)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 18)
-        root.setSpacing(14)
+        root.setSpacing(12)
 
         title = QLabel("Settings")
         title.setFont(theme.latin_font(18, QFont.Weight.Bold))
         root.addWidget(title)
 
-        form = QFormLayout()
+        tabs = QTabWidget()
+        tabs.addTab(self._ears_tab(), "Ears")
+        tabs.addTab(self._models_tab(), "Models")
+        tabs.addTab(self._devices_tab(), "Devices")
+        tabs.addTab(self._remote_tab(), "Remote")
+        root.addWidget(tabs, 1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self._save)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+
+    # -- tabs -------------------------------------------------------------
+
+    def _ears_tab(self) -> QWidget:
+        page = QWidget()
+        form = QFormLayout(page)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-        form.setHorizontalSpacing(16)
         form.setVerticalSpacing(10)
 
         self.model = QComboBox()
         for name in engines.ORDER:
-            choice = engines.CATALOG[name]
-            state = "downloaded" if self._model_present(choice) else f"{choice.size_mb} MB to fetch"
-            self.model.addItem(f"{name}  ·  {choice.licence}  ·  {state}", name)
+            self.model.addItem(f"{name}  ·  {engines.CATALOG[name].licence}", name)
         self._select(self.model, self.values.model)
         self.model.currentIndexChanged.connect(self._model_changed)
         form.addRow(self._label("Model"), self.model)
@@ -95,10 +135,77 @@ class SettingsDialog(QDialog):
 
         self.language = QComboBox()
         for value, label, note in engines.LANGUAGES:
-            suffix = f"  ·  {note}" if note else ""
-            self.language.addItem(f"{label}{suffix}", value)
+            self.language.addItem(f"{label}{('  ·  ' + note) if note else ''}", value)
         self._select(self.language, self.values.language)
         form.addRow(self._label("Language"), self.language)
+
+        self.wake = QCheckBox("Only answer sentences that start with حس")
+        self.wake.setChecked(self.values.wake)
+        form.addRow(self._label("Wake word"), self.wake)
+
+        self.hotwords = QPlainTextEdit()
+        self.hotwords.setPlainText("\n".join(load_hotwords(hotwords_path(self.settings))))
+        self.hotwords.setMinimumHeight(150)
+        form.addRow(self._label("Words it should hear"), self.hotwords)
+
+        hint = QLabel("One word or name per line. These bias the transcription towards his names and projects.")
+        hint.setObjectName("meta")
+        hint.setWordWrap(True)
+        form.addRow("", hint)
+
+        self._model_changed()
+        return page
+
+    def _models_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(10)
+
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Model", "Size", "Licence", "On disk"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setColumnWidth(0, 200)
+        self.table.setColumnWidth(1, 90)
+        self.table.setColumnWidth(2, 110)
+        layout.addWidget(self.table, 1)
+
+        self._fill_table()
+
+        row = QHBoxLayout()
+        self.download_button = QPushButton("Download")
+        self.download_button.clicked.connect(self._download_selected)
+        self.remove_button = QPushButton("Remove")
+        self.remove_button.clicked.connect(self._remove_selected)
+        open_folder = QPushButton("Open folder")
+        open_folder.clicked.connect(self._open_models_dir)
+        row.addWidget(self.download_button)
+        row.addWidget(self.remove_button)
+        row.addWidget(open_folder)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        self.download_note = QLabel("")
+        self.download_note.setObjectName("meta")
+        self.download_note.setWordWrap(True)
+        layout.addWidget(self.download_note)
+
+        note = QLabel(
+            "Models are fetched from the addresses in hiss/engines.py and land in the folder above. "
+            "Nothing is downloaded until you press Download or choose a model that is not there yet."
+        )
+        note.setObjectName("meta")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        return page
+
+    def _devices_tab(self) -> QWidget:
+        page = QWidget()
+        form = QFormLayout(page)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        form.setVerticalSpacing(10)
 
         self.mic = QComboBox()
         self.mic.setEditable(True)
@@ -131,38 +238,22 @@ class SettingsDialog(QDialog):
         folder_layout.addWidget(self.models_dir, 1)
         folder_layout.addWidget(open_folder)
         form.addRow(self._label("Models folder"), folder_row)
+        return page
 
-        self.wake = QCheckBox("Only answer sentences that start with حس")
-        self.wake.setChecked(self.values.wake)
-        form.addRow(self._label("Wake word"), self.wake)
-
-        self.hotwords = QPlainTextEdit()
-        self.hotwords.setPlainText("\n".join(load_hotwords(hotwords_path(self.settings))))
-        self.hotwords.setMinimumHeight(110)
-        form.addRow(self._label("Words it should hear"), self.hotwords)
-
-        hint = QLabel("One word or name per line. These bias the transcription towards his names and projects.")
-        hint.setObjectName("meta")
-        hint.setWordWrap(True)
-        form.addRow("", hint)
-
-        root.addLayout(form)
-
-        # -- the remote model, and the sentence that has to come with it -----
-        remote_title = QLabel("Remote model (optional)")
-        remote_title.setFont(theme.latin_font(13, QFont.Weight.DemiBold))
-        root.addWidget(remote_title)
+    def _remote_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(10)
 
         notice = QLabel(NOTICE)
         notice.setWordWrap(True)
         notice.setStyleSheet(f"color: {theme.WARN.name()};")
         notice.setFont(theme.latin_font(11))
-        root.addWidget(notice)
+        layout.addWidget(notice)
 
-        self._secrets = SecretStore(self.settings.home)
+        form = QFormLayout()
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         existing = self._secrets.get("openai")
-        remote_form = QFormLayout()
-        remote_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         self.base_url = QLineEdit(existing.base_url if existing else "")
         self.base_url.setPlaceholderText("https://api.example.com/v1")
         self.remote_model = QLineEdit(existing.model if existing else "")
@@ -174,26 +265,24 @@ class SettingsDialog(QDialog):
         )
         self.remote_test = QPushButton("Test")
         self.remote_test.clicked.connect(self._test_remote)
-        self.remote_note = QLabel("")
-        self.remote_note.setObjectName("meta")
-        self.remote_note.setWordWrap(True)
         key_row = QWidget()
         key_layout = QHBoxLayout(key_row)
         key_layout.setContentsMargins(0, 0, 0, 0)
         key_layout.addWidget(self.api_key, 1)
         key_layout.addWidget(self.remote_test)
-        remote_form.addRow(self._label("Base URL"), self.base_url)
-        remote_form.addRow(self._label("Model"), self.remote_model)
-        remote_form.addRow(self._label("Key"), key_row)
-        remote_form.addRow("", self.remote_note)
-        root.addLayout(remote_form)
+        form.addRow(self._label("Base URL"), self.base_url)
+        form.addRow(self._label("Model"), self.remote_model)
+        form.addRow(self._label("Key"), key_row)
+        layout.addLayout(form)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self._save)
-        buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
+        self.remote_note = QLabel("No key means nothing is sent anywhere.")
+        self.remote_note.setObjectName("meta")
+        self.remote_note.setWordWrap(True)
+        layout.addWidget(self.remote_note)
+        layout.addStretch(1)
+        return page
 
-        self._model_changed()
+    # -- helpers ---------------------------------------------------------
 
     def _label(self, text: str) -> QLabel:
         label = QLabel(text)
@@ -207,9 +296,66 @@ class SettingsDialog(QDialog):
             return
         combo.setCurrentIndex(max(0, index))
 
+    def _model_dir(self) -> Path:
+        # The Models tab is built before the Devices tab exists, so the folder
+        # comes from the stored value until that field is on screen.
+        field = getattr(self, "models_dir", None)
+        chosen = field.text().strip() if field is not None else ""
+        return Path(chosen or self.values.models_dir or self.settings.models_dir)
+
     def _model_present(self, choice) -> bool:
-        directory = Path(self.values.models_dir or self.settings.models_dir)
-        return (directory / choice.filename).exists()
+        return (self._model_dir() / choice.filename).exists()
+
+    def _fill_table(self) -> None:
+        self.table.setRowCount(0)
+        for row, name in enumerate(engines.ORDER):
+            choice = engines.CATALOG[name]
+            self.table.insertRow(row)
+            self.table.setItem(row, 0, QTableWidgetItem(name))
+            self.table.setItem(row, 1, QTableWidgetItem(f"{choice.size_mb} MB"))
+            self.table.setItem(row, 2, QTableWidgetItem(choice.licence))
+            present = self._model_present(choice)
+            state = QTableWidgetItem("ready" if present else "not downloaded")
+            if not present:
+                state.setForeground(Qt.GlobalColor.gray)
+            self.table.setItem(row, 3, state)
+
+    def _selected_model(self) -> str:
+        row = self.table.currentRow()
+        if row < 0:
+            return engines.ORDER[0]
+        item = self.table.item(row, 0)
+        return item.text() if item else engines.ORDER[0]
+
+    def _download_selected(self) -> None:
+        name = self._selected_model()
+        choice = engines.CATALOG[name]
+        if self._model_present(choice):
+            self.download_note.setText(f"{name} is already here: {self._model_dir() / choice.filename}")
+            return
+        if not choice.url:
+            self.download_note.setText(f"{name} comes from the whisper package, not from a download: choose it and it fetches itself.")
+            return
+        self.download_note.setText(f"fetching {name}...")
+        self._worker = DownloadWorker(choice, self._model_dir())
+        self._worker.progress.connect(lambda pct, detail: self.download_note.setText(f"{name}: {pct}% · {detail}"))
+        self._worker.finished_ok.connect(lambda path: (self.download_note.setText(f"{name} is here: {path}"), self._fill_table()))
+        self._worker.failed.connect(lambda message: self.download_note.setText(f"{name}: {message}"))
+        self._worker.start()
+
+    def _remove_selected(self) -> None:
+        name = self._selected_model()
+        choice = engines.CATALOG[name]
+        target = self._model_dir() / choice.filename
+        if not target.exists():
+            self.download_note.setText(f"{name} is not on this machine, so there is nothing to remove.")
+            return
+        try:
+            target.unlink()
+            self.download_note.setText(f"removed {target}")
+        except Exception as exc:
+            self.download_note.setText(f"could not remove {target}: {exc}")
+        self._fill_table()
 
     def _model_changed(self) -> None:
         choice = engines.CATALOG[self.model.currentData()]
@@ -238,7 +384,7 @@ class SettingsDialog(QDialog):
             self.camera.setEditText(path)
 
     def _open_models_dir(self) -> None:
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(self.models_dir.text()).expanduser())))
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._model_dir().expanduser())))
 
     def _remote_secret(self) -> Secret:
         typed = self.api_key.text().strip()

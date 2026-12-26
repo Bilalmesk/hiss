@@ -50,12 +50,21 @@ DESTRUCTIVE = (
 )
 
 
-def classify_click(name: str) -> str:
+def classify_click(name: str) -> tuple[str, str]:
+    """A click asks first, and the interface says why.
+
+    There is no undo for a click: the control's name is all there is to go on,
+    and a name can be wrong (Save that overwrites a file), missing (an unnamed
+    icon on a dialog) or in a language not listed here. So the cautious class
+    is the default, not the convenient one, and each case carries its reason.
+    """
     lowered = (name or "").strip().lower()
+    if not lowered:
+        return Safety.IRREVERSIBLE, "this control has no name, so I cannot tell what it does"
     for word in DESTRUCTIVE:
         if word in lowered:
-            return Safety.IRREVERSIBLE
-    return Safety.REVERSIBLE
+            return Safety.IRREVERSIBLE, f"the control is called \u201c{name}\u201d, which destroys something"
+    return Safety.IRREVERSIBLE, "a click cannot be undone, so I am asking first"
 
 
 class Safety:
@@ -91,6 +100,7 @@ class Plan:
     safety: str = Safety.SAFE
     control: Control | None = None
     payload: str = ""
+    reason: str = ""
 
     def fingerprint(self) -> str:
         body = json.dumps(
@@ -140,7 +150,7 @@ def find_control(snapshot: Snapshot, name: str) -> Control | None:
     return None
 
 
-def plan_action(action: Action, snapshot: Snapshot) -> Plan:
+def plan_action(action: Action, snapshot: Snapshot, undo_available: bool = False) -> Plan:
     """Turn an action into a plan: what will be done, and what should follow."""
     if action.kind == "focus_window":
         return Plan(action, f"the window title contains \u201c{action.target}\u201d", Safety.SAFE, payload=action.target)
@@ -152,15 +162,24 @@ def plan_action(action: Action, snapshot: Snapshot) -> Plan:
         control = find_control(snapshot, action.target)
         if control is None:
             return Plan(action, "the control could not be found", Safety.SAFE, control=None)
+        safety, reason = classify_click(control.name)
         return Plan(
             action,
             f"the screen changes after clicking \u201c{control.name}\u201d",
-            classify_click(control.name),
+            safety,
             control=control,
             payload=f"{control.name}|{control.role}",
+            reason=reason,
         )
     if action.kind == "type_text":
-        return Plan(action, "the typed text appears in the focused window", Safety.REVERSIBLE, payload=action.text)
+        # Reversible only because there is a real undo: Ctrl+Z in the same
+        # window, checked afterwards. If the driver cannot undo, it is not
+        # reversible and it asks like everything else.
+        if undo_available:
+            return Plan(action, "the typed text appears in the focused window", Safety.REVERSIBLE,
+                        payload=action.text, reason="you can undo this with Ctrl+Z")
+        return Plan(action, "the typed text appears in the focused window", Safety.IRREVERSIBLE,
+                    payload=action.text, reason="this driver cannot undo typing, so I am asking first")
     return Plan(action, "unknown action", Safety.IRREVERSIBLE)
 
 
@@ -256,7 +275,7 @@ class Actor:
 
     def run(self, action: Action) -> Result:
         before = self.driver.snapshot()
-        plan = plan_action(action, before)
+        plan = plan_action(action, before, undo_available=hasattr(self.driver, "undo"))
         if action.kind == "click_control" and plan.control is None:
             return Result(False, f"I could not find \u201c{action.target}\u201d in the window")
         if not self.approval.request(plan):
@@ -279,7 +298,7 @@ class Actor:
         self.log.append(f"{action.describe()} -> {'ok' if ok else 'unexpected: ' + reason}")
         if not ok:
             return Result(False, f"{action.describe()}: {reason}", detail=reason)
-        return Result(True, f"{action.describe()}: done")
+        return Result(True, f"{action.describe()}: done", detail=plan.reason)
 
     def _perform(self, action: Action, plan: Plan) -> bool:
         if action.kind == "focus_window":
@@ -366,6 +385,19 @@ class WindowsDriver:
             root.SendKeys(text, waitTime=0.02)
             return True
         auto.SendKeys(text, waitTime=0.02)
+        return True
+
+    def undo(self) -> bool:
+        """Ctrl+Z in the window this driver is pointed at, so reversible is real."""
+        import uiautomation as auto
+
+        if self.window:
+            root = auto.WindowControl(searchDepth=1, SubName=self.window)
+            if not root.Exists(0.5, 0.2):
+                return False
+            root.SendKeys("{Ctrl}z", waitTime=0.05)
+            return True
+        auto.SendKeys("{Ctrl}z", waitTime=0.05)
         return True
 
     def text_in_window(self) -> str:

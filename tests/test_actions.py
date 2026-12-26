@@ -84,7 +84,7 @@ def test_clicking_something_that_is_not_there_is_refused_not_guessed():
 
 def test_a_click_that_changes_nothing_is_reported_as_a_failure():
     driver = FakeDriver([screen("Notepad", ["Save"]), screen("Notepad", ["Save"])])
-    actor = Actor(driver)
+    actor = Actor(driver, Approval(lambda plan: True))
     result = actor.run(Action("click_control", target="Save"))
     assert result.ok is False
     assert "did not change" in result.message
@@ -92,7 +92,7 @@ def test_a_click_that_changes_nothing_is_reported_as_a_failure():
 
 def test_a_click_that_changes_the_screen_passes():
     driver = FakeDriver([screen("Notepad", ["Save"]), screen("Saved", ["OK"])])
-    actor = Actor(driver)
+    actor = Actor(driver, Approval(lambda plan: True))
     result = actor.run(Action("click_control", target="Save"))
     assert result.ok is True
     assert driver.clicked == ["Save"]
@@ -100,11 +100,11 @@ def test_a_click_that_changes_the_screen_passes():
 
 def test_typing_is_checked_against_the_window():
     driver = FakeDriver([screen("Notepad", ["Text editor"]), screen("Notepad", ["Text editor", "hello حس"])])
-    actor = Actor(driver)
+    actor = Actor(driver, Approval(lambda plan: True))
     assert actor.run(Action("type_text", text="hello حس")).ok is True
 
     driver = FakeDriver([screen("Notepad", ["Text editor"]), screen("Notepad", ["Text editor"])])
-    result = Actor(driver).run(Action("type_text", text="hello"))
+    result = Actor(driver, Approval(lambda plan: True)).run(Action("type_text", text="hello"))
     assert result.ok is False
     assert "not in the window" in result.message
 
@@ -119,18 +119,35 @@ def test_focusing_a_window_is_verified_by_its_title():
     assert "did not change" in result.message
 
 
-def test_typing_is_reversible_and_says_so():
-    plan = plan_action(Action("type_text", text="hello"), screen("Notepad", []))
-    assert plan.safety == Safety.REVERSIBLE
+def test_typing_is_reversible_only_when_an_undo_exists():
+    no_undo = plan_action(Action("type_text", text="hello"), screen("Notepad", []), undo_available=False)
+    assert no_undo.safety == Safety.IRREVERSIBLE
+    assert "cannot undo" in no_undo.reason
+
+    with_undo = plan_action(Action("type_text", text="hello"), screen("Notepad", []), undo_available=True)
+    assert with_undo.safety == Safety.REVERSIBLE
+    assert "Ctrl+Z" in with_undo.reason
 
 
-def test_only_a_destructive_click_is_a_stop():
-    plan = plan_action(Action("click_control", target="Save"), screen("Notepad", ["Save"]))
-    assert plan.safety == Safety.REVERSIBLE
-    plan = plan_action(Action("click_control", target="Delete"), screen("Notepad", ["Delete"]))
-    assert plan.safety == Safety.IRREVERSIBLE
-    plan = plan_action(Action("click_control", target="\u062d\u0630\u0641"), screen("Notepad", ["\u062d\u0630\u0641"]))
-    assert plan.safety == Safety.IRREVERSIBLE
+def test_every_click_asks_and_says_why():
+    plain = plan_action(Action("click_control", target="Save"), screen("Notepad", ["Save"]))
+    assert plain.safety == Safety.IRREVERSIBLE
+    assert "cannot be undone" in plain.reason
+
+    destructive = plan_action(Action("click_control", target="Delete"), screen("Notepad", ["Delete"]))
+    assert destructive.safety == Safety.IRREVERSIBLE
+    assert "destroys" in destructive.reason
+
+    arabic = plan_action(Action("click_control", target="\u062d\u0630\u0641"), screen("Notepad", ["\u062d\u0630\u0641"]))
+    assert arabic.safety == Safety.IRREVERSIBLE
+
+
+def test_a_nameless_control_is_the_cautious_class():
+    snapshot = Snapshot(window="Dialog", controls=[Control(depth=0, name="", role="Button")], backend="fake")
+    # An unnamed control cannot even be cited, so it is never found, never clicked.
+    plan = plan_action(Action("click_control", target=""), snapshot)
+    assert plan.control is None
+    assert "could not be found" in plan.expectation
 
 
 def test_an_irreversible_action_needs_approval_and_a_changed_payload_asks_again():
@@ -167,7 +184,8 @@ def test_a_plan_states_its_expectation():
     plan = plan_action(Action("focus_window", target="Notepad"), screen("Mail", []))
     assert "Notepad" in plan.expectation
     click = plan_action(Action("click_control", target="Save"), screen("Notepad", ["Save"]))
-    assert click.control is not None and click.safety == Safety.REVERSIBLE
+    assert click.control is not None and click.safety == Safety.IRREVERSIBLE
+    assert click.reason
 
 
 def test_verify_is_the_only_place_that_decides_success():
