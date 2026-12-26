@@ -31,7 +31,6 @@ jobs:
       - name: tests
         env:
           QT_QPA_PLATFORM: offscreen
-          HISS_MODELS: ${{ github.workspace }}/models-home/models
         run: pytest -q
       - name: window paints
         if: runner.os == 'Linux'
