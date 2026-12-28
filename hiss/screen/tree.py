@@ -41,6 +41,9 @@ class Snapshot:
     controls: list[Control] = field(default_factory=list)
     backend: str = ""
     note: str = ""
+    # A short code for the same thing, so the interface can say it in his
+    # language while the note keeps the backend's exact words.
+    code: str = ""
 
     @property
     def named(self) -> list[Control]:

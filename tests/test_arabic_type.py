@@ -171,3 +171,50 @@ def test_the_arabic_that_was_read_and_corrected_stays_corrected():
     # letters are pinned here rather than the string.
     fragment = NOTICE["ar"][NOTICE["ar"].index("بالمفتاح") :][:14]
     assert [hex(ord(c)) for c in fragment][9:14] == ["0x623", "0x639", "0x644", "0x627", "0x647"]
+
+
+def test_a_backend_note_is_a_sentence_for_him_and_a_record_for_later():
+    """Two readers, two lines, and neither is a summary of the other."""
+    from hiss.ui import backend_notes
+
+    note = backend_notes.describe("no_a11y", "no accessibility service on this machine", "ar")
+    assert note.sentence == "لا توجد خدمة وصول على هذا الجهاز، فلا أستطيع قراءة الشاشة."
+    assert note.original == "no accessibility service on this machine", "the backend's words are kept exactly"
+    assert "accessibility" not in note.sentence
+
+    english = backend_notes.describe("no_a11y", "no accessibility service on this machine", "en")
+    assert "accessibility" in english.sentence
+
+    # An unknown code still shows the backend's own words rather than nothing.
+    unknown = backend_notes.describe("something_new", "a brand new failure", "ar")
+    assert unknown.sentence == "a brand new failure"
+    assert unknown.original == "a brand new failure"
+
+
+def test_the_screen_pane_shows_the_sentence_and_keeps_the_record():
+    app = QApplication.instance() or QApplication([])
+    from hiss.screen.tree import Snapshot
+    from hiss.ui.panes import ScreenPane
+    from hiss.ui.strings import Text
+
+    pane = ScreenPane(Text("ar"))
+    pane.set_snapshot(Snapshot(backend="none", note="no accessibility service on this machine", code="no_a11y"))
+    assert "خدمة وصول" in pane.window_label.text()
+    assert pane.diagnostics.isVisibleTo(pane), "the backend's own words are kept under the sentence"
+    assert "no accessibility service on this machine" in pane.diagnostics.text()
+    assert pane.diagnostics.text().startswith("قال النظام")
+    del app
+
+
+def test_a_real_window_title_replaces_the_note_and_hides_the_record():
+    app = QApplication.instance() or QApplication([])
+    from hiss.screen.tree import Snapshot
+    from hiss.ui.panes import ScreenPane
+    from hiss.ui.strings import Text
+
+    pane = ScreenPane(Text("ar"))
+    pane.set_snapshot(Snapshot(backend="none", note="no accessibility service on this machine", code="no_a11y"))
+    pane.set_snapshot(Snapshot(backend="atspi", window="ملف جديد - Notepad", code=""))
+    assert pane.window_label.text() == "ملف جديد - Notepad"
+    assert not pane.diagnostics.isVisibleTo(pane)
+    del app

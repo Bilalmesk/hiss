@@ -255,10 +255,19 @@ he reads while choosing. The model names, sizes, licences and the provider's own
 error text stay as they are: a fact about the thing, or an error he might paste
 into a support thread, is worse translated than left alone.
 
-Still English inside an Arabic interface: the notes the platform backend returns
-("no accessibility service on this machine"). The plan for those is an Arabic
-line plus the original in the diagnostics, rather than a translation that hides
-what the backend actually said.
+**Two readers, two lines.** When the screen backend cannot read the screen, the
+pane says what happened in his language and keeps the backend's exact words
+underneath, labelled, as the record:
+
+> لا توجد خدمة وصول على هذا الجهاز، فلا أستطيع قراءة الشاشة.
+> قال النظام: no accessibility service on this machine
+
+The sentence is for him and the original is for whoever reads the record later,
+and neither is a summary of the other - a paraphrase of a backend error is a
+paraphrase of the one fact a person might need to act on. A code travels with
+the snapshot (`no_a11y`, `no_uia`, `no_window`, `no_control`, `read_failed`) so
+the interface can say it without parsing English, and an unknown code falls back
+to the backend's own words rather than to silence.
 
 ## Acting on the PC
 

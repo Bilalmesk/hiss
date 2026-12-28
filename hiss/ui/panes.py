@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import theme
+from . import backend_notes, theme
 from .camera_view import CameraView
 
 
@@ -204,6 +204,16 @@ class ScreenPane(Pane):
         self.window_label.setWordWrap(True)
         self.body.addWidget(self.window_label)
 
+        # The backend's own words, kept for whoever reads the record later. It
+        # is not a translation of the line above and the line above is not a
+        # summary of it: one is for him, the other is the fact.
+        self.diagnostics = QLabel("")
+        self.diagnostics.setObjectName("meta")
+        self.diagnostics.setFont(theme.text_font(text.lang, 10))
+        self.diagnostics.setWordWrap(True)
+        self.diagnostics.setVisible(False)
+        self.body.addWidget(self.diagnostics)
+
         self.tree = QTreeWidget()
         self.tree.setColumnCount(2)
         self.tree.setHeaderHidden(True)
@@ -219,10 +229,22 @@ class ScreenPane(Pane):
         self.tree.clear()
         if snapshot.window:
             self.window_label.setText(snapshot.window)
+            self.diagnostics.setVisible(False)
         elif snapshot.note:
-            self.window_label.setText(snapshot.note)
+            note = backend_notes.describe(
+                getattr(snapshot, "code", ""), snapshot.note, getattr(self.text, "lang", "en")
+            )
+            self.window_label.setText(note.sentence)
+            if note.has_original and note.original != note.sentence:
+                self.diagnostics.setText(
+                    f"{backend_notes.label(getattr(self.text, 'lang', 'en'))}: {note.original}"
+                )
+                self.diagnostics.setVisible(True)
+            else:
+                self.diagnostics.setVisible(False)
         # A window title comes from his own screen and may be in either script.
         self.window_label.setFont(theme.content_font(self.window_label.text(), 11))
+        self.diagnostics.setFont(theme.content_font(self.diagnostics.text() or "ا", 10))
         items = []
         for control in snapshot.controls:
             item = QTreeWidgetItem([control.role, control.label])
@@ -234,7 +256,7 @@ class ScreenPane(Pane):
             items.append(item)
         if items:
             self.tree.addTopLevelItems(items)
-        elif snapshot.note and snapshot.note != self.window_label.text():
+        elif snapshot.note and not getattr(snapshot, "code", "") and snapshot.note != self.window_label.text():
             placeholder = QTreeWidgetItem(["", snapshot.note])
             placeholder.setForeground(1, QColor(theme.MUTED))
             self.tree.addTopLevelItem(placeholder)

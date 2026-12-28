@@ -53,11 +53,11 @@ def read(max_depth: int = 8, max_controls: int = 80, window: str | None = None) 
     if window:
         top = auto.WindowControl(searchDepth=1, SubName=window)
         if not top.Exists(0.6, 0.3):
-            return Snapshot(backend="uia", note=f"no window matching {window!r}")
+            return Snapshot(backend="uia", note=f"no window matching {window!r}", code="no_window")
     else:
         focused = auto.GetFocusedControl()
         if focused is None:
-            return Snapshot(backend="uia", note="no focused control")
+            return Snapshot(backend="uia", note="no focused control", code="no_control")
         try:
             top = focused.GetTopLevelControl() or focused
         except Exception:

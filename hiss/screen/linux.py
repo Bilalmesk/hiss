@@ -35,11 +35,11 @@ def available() -> bool:
 def read(max_depth: int = 8, max_controls: int = 80) -> Snapshot:
     Atspi = _atspi()
     if Atspi is None:
-        return Snapshot(backend="atspi", note="AT-SPI is not available")
+        return Snapshot(backend="atspi", note="AT-SPI is not available", code="no_a11y")
     desktop = Atspi.get_desktop(0)
     frame = _active_frame(Atspi, desktop)
     if frame is None:
-        return Snapshot(backend="atspi", note="no focused window")
+        return Snapshot(backend="atspi", note="no focused window", code="no_window")
 
     out: list[Control] = []
     visited = 0
