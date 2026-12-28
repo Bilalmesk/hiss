@@ -4,6 +4,11 @@ It shows exactly what will happen and exactly what will be sent, in the words
 the action will use, and it is reachable only from the code that is about to
 act. Any keypress or a click outside cancels: a dialog that waits for a
 deliberate No is a dialog that gets a Yes by accident.
+
+It speaks his language rather than the app's: the question names the control and
+the window, the reason names the uncertainty rather than the mechanism, and the
+yes carries the verb of the question. See approval_text.py for the words and why
+they are what they are.
 """
 
 from __future__ import annotations
@@ -19,42 +24,66 @@ from PySide6.QtWidgets import (
 )
 
 from ..actions import Plan, Safety
-from . import theme
+from . import approval_text, theme
 
 
 class ApprovalDialog(QDialog):
-    def __init__(self, plan: Plan, parent=None):
+    def __init__(self, plan: Plan, parent=None, lang: str = "en"):
         super().__init__(parent)
-        self.setWindowTitle("Confirm")
+        self.lang = lang
+        self.setWindowTitle(approval_text._sentence(lang, "title"))
         self.setModal(True)
-        self.setMinimumWidth(520)
+        self.setFixedWidth(560)
+        if lang == "ar":
+            self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+
+        def wrap(label: QLabel) -> QLabel:
+            """A line of text that wraps instead of being cut off.
+
+            Arabic sits in a taller line than Latin at the same pixel size -
+            Noto Sans Arabic measures 32 px at 15 px where Noto Sans measures 20
+            - which is the font leaving room for its own ascenders, not a layout
+            gap. The spacing is set for the Arabic case and reads as generous in
+            English rather than broken in either.
+            """
+            label.setWordWrap(True)
+            return label
+
+        def font(size: int, weight=QFont.Weight.Normal):
+            if lang == "ar":
+                return theme.arabic_font(size, weight)
+            return theme.latin_font(size, weight)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 18)
-        root.setSpacing(12)
+        root.setSpacing(9)
+        # A fixed width, so the wrapped labels are measured at the width they
+        # are drawn at. Without it they reserve a line they never use and the
+        # dialog has a hole in it.
 
-        headline = QLabel(plan.action.describe())
-        headline.setFont(theme.latin_font(15, QFont.Weight.DemiBold))
-        headline.setWordWrap(True)
+        headline = wrap(QLabel(approval_text.question(lang, plan)))
+        headline.setFont(font(15, QFont.Weight.DemiBold))
         root.addWidget(headline)
 
-        if plan.reason:
-            why = QLabel(f"Why it is asking: {plan.reason}")
-            why.setWordWrap(True)
-            why.setStyleSheet(f"color: {theme.WARN.name()};")
-            root.addWidget(why)
+        why = approval_text.reason(lang, plan)
+        if why:
+            reason = wrap(QLabel(why))
+            reason.setFont(font(12))
+            reason.setStyleSheet(f"color: {theme.WARN.name()};")
+            root.addWidget(reason)
 
-        expectation = QLabel(f"Expected afterwards: {plan.expectation}")
+        expectation = wrap(
+            QLabel(approval_text._sentence(lang, "expected", expectation=approval_text.expectation(lang, plan)))
+        )
         expectation.setObjectName("meta")
-        expectation.setWordWrap(True)
+        expectation.setFont(font(11))
         root.addWidget(expectation)
 
-        if plan.payload:
-            if plan.safety == Safety.IRREVERSIBLE:
-                what = QLabel("This cannot be undone. Exactly this will be used:")
-            else:
-                what = QLabel("You can undo this. Exactly what will be used:")
+        if approval_text.shows_payload(plan):
+            key = "cannot_undo" if plan.safety == Safety.IRREVERSIBLE else "can_undo"
+            what = wrap(QLabel(approval_text._sentence(lang, key)))
             what.setObjectName("meta")
+            what.setFont(font(11))
             root.addWidget(what)
             payload = QLabel(plan.payload)
             payload.setFont(theme.mono_font(12))
@@ -66,13 +95,15 @@ class ApprovalDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        no = QPushButton("No")
+        no = QPushButton(approval_text._sentence(lang, "not_now"))
+        no.setFont(font(12, QFont.Weight.DemiBold))
         no.clicked.connect(self.reject)
-        yes = QPushButton("Do it")
-        yes.setDefault(True)
-        yes.clicked.connect(self.accept)
+        yes_button = QPushButton(approval_text.yes(lang, plan))
+        yes_button.setFont(font(12, QFont.Weight.DemiBold))
+        yes_button.setDefault(True)
+        yes_button.clicked.connect(self.accept)
         buttons.addWidget(no)
-        buttons.addWidget(yes)
+        buttons.addWidget(yes_button)
         root.addLayout(buttons)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
@@ -82,10 +113,3 @@ class ApprovalDialog(QDialog):
             self.reject()
             return
         super().keyPressEvent(event)
-
-    def mousePressEvent(self, event) -> None:  # noqa: N802
-        # A click outside the dialog is not a yes.
-        if not self.rect().contains(event.position().toPoint()):
-            self.reject()
-            return
-        super().mousePressEvent(event)

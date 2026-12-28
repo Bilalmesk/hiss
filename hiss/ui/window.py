@@ -138,12 +138,14 @@ class MainWindow(QMainWindow):
     def _ask_approval(self, plan) -> bool:
         from .approval_dialog import ApprovalDialog
 
-        dialog = ApprovalDialog(plan, self)
+        dialog = ApprovalDialog(plan, self, self.text.lang)
         return bool(dialog.exec())
 
     def run_action(self) -> None:
         """One action at a time, checked afterwards, never guessed."""
         from ..actions import Actor, Approval, WindowsDriver, parse
+
+        from . import approval_text
 
         action = parse(self._action_input.text())
         if action is None:
@@ -156,7 +158,14 @@ class MainWindow(QMainWindow):
             return
         actor = Actor(WindowsDriver(), Approval(self._ask_approval))
         result = actor.run(action)
-        self._action_note.setText(result.message)
+        sentence = approval_text.outcome(self.text.lang, result, actor.last_plan)
+        self._action_note.setText(sentence)
+        # The voice says the same sentence it shows: a done, or a could-not-find
+        # that names the window it looked in. A safe action runs without asking
+        # and still gets said, because silence would leave him wondering.
+        spoken = approval_text.speakable(self.text.lang, result, actor.last_plan)
+        if spoken and self._mouth is not None:
+            self._mouth.say(spoken)
 
     def _build_footer(self) -> QHBoxLayout:
         footer = QHBoxLayout()

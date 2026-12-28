@@ -50,7 +50,7 @@ DESTRUCTIVE = (
 )
 
 
-def classify_click(name: str) -> tuple[str, str]:
+def classify_click(name: str) -> tuple[str, str, str]:
     """A click asks first, and the interface says why.
 
     There is no undo for a click: the control's name is all there is to go on,
@@ -60,11 +60,26 @@ def classify_click(name: str) -> tuple[str, str]:
     """
     lowered = (name or "").strip().lower()
     if not lowered:
-        return Safety.IRREVERSIBLE, "this control has no name, so I cannot tell what it does"
+        return (
+            Safety.IRREVERSIBLE,
+            "this control has no name, so I cannot tell what it does",
+            "unnamed",
+        )
     for word in DESTRUCTIVE:
         if word in lowered:
-            return Safety.IRREVERSIBLE, f"the control is called \u201c{name}\u201d, which destroys something"
-    return Safety.IRREVERSIBLE, "a click cannot be undone, so I am asking first"
+            return (
+                Safety.IRREVERSIBLE,
+                f"the control is called \u201c{name}\u201d, which destroys something",
+                "destructive",
+            )
+    # The reason is the uncertainty, not only the lack of an undo: it is asking
+    # because it does not know what this control does. "A click cannot be
+    # undone" is true and is not why.
+    return (
+        Safety.IRREVERSIBLE,
+        "I do not know what this does, and a click cannot be undone",
+        "unknown",
+    )
 
 
 class Safety:
@@ -101,6 +116,11 @@ class Plan:
     control: Control | None = None
     payload: str = ""
     reason: str = ""
+    # A code for the same reason, so the interface can say it in his language
+    # instead of translating an English sentence at the last moment.
+    reason_code: str = ""
+    # Where it looked, which is half of what a "could not find" has to say.
+    where: str = ""
 
     def fingerprint(self) -> str:
         body = json.dumps(
@@ -121,6 +141,10 @@ class Result:
     ok: bool
     message: str
     detail: str = ""
+    # What happened, as a code the interface can say in either language.
+    code: str = ""
+    where: str = ""
+    target: str = ""
 
 
 class Driver(Protocol):
@@ -153,16 +177,24 @@ def find_control(snapshot: Snapshot, name: str) -> Control | None:
 def plan_action(action: Action, snapshot: Snapshot, undo_available: bool = False) -> Plan:
     """Turn an action into a plan: what will be done, and what should follow."""
     if action.kind == "focus_window":
-        return Plan(action, f"the window title contains \u201c{action.target}\u201d", Safety.SAFE, payload=action.target)
+        return Plan(action, f"the window title contains \u201c{action.target}\u201d", Safety.SAFE,
+                    payload=action.target, where=snapshot.window or "")
     if action.kind == "open_app":
-        return Plan(action, f"a window belonging to {action.target} is focused", Safety.SAFE, payload=action.target)
+        return Plan(action, f"a window belonging to {action.target} is focused", Safety.SAFE,
+                    payload=action.target, where=snapshot.window or "")
     if action.kind == "read_screen":
         return Plan(action, "the focused window's controls are read", Safety.SAFE)
     if action.kind == "click_control":
         control = find_control(snapshot, action.target)
         if control is None:
-            return Plan(action, "the control could not be found", Safety.SAFE, control=None)
-        safety, reason = classify_click(control.name)
+            return Plan(
+                action,
+                "the control could not be found",
+                Safety.SAFE,
+                control=None,
+                where=snapshot.window or "",
+            )
+        safety, reason, code = classify_click(control.name)
         return Plan(
             action,
             f"the screen changes after clicking \u201c{control.name}\u201d",
@@ -170,6 +202,8 @@ def plan_action(action: Action, snapshot: Snapshot, undo_available: bool = False
             control=control,
             payload=f"{control.name}|{control.role}",
             reason=reason,
+            reason_code=code,
+            where=snapshot.window or "",
         )
     if action.kind == "type_text":
         # Reversible only because there is a real undo: Ctrl+Z in the same
@@ -177,9 +211,11 @@ def plan_action(action: Action, snapshot: Snapshot, undo_available: bool = False
         # reversible and it asks like everything else.
         if undo_available:
             return Plan(action, "the typed text appears in the focused window", Safety.REVERSIBLE,
-                        payload=action.text, reason="you can undo this with Ctrl+Z")
+                        payload=action.text, reason="you can undo this with Ctrl+Z",
+                        reason_code="undo", where=snapshot.window or "")
         return Plan(action, "the typed text appears in the focused window", Safety.IRREVERSIBLE,
-                    payload=action.text, reason="this driver cannot undo typing, so I am asking first")
+                    payload=action.text, reason="this driver cannot undo typing, so I am asking first",
+                    reason_code="no_undo", where=snapshot.window or "")
     return Plan(action, "unknown action", Safety.IRREVERSIBLE)
 
 
@@ -272,12 +308,22 @@ class Actor:
         self.driver = driver
         self.approval = approval or Approval()
         self.log: list[str] = []
+        # The plan the last run was made from, so the interface can say where
+        # it looked when it could not find something.
+        self.last_plan: Plan | None = None
 
     def run(self, action: Action) -> Result:
         before = self.driver.snapshot()
         plan = plan_action(action, before, undo_available=hasattr(self.driver, "undo"))
+        self.last_plan = plan
         if action.kind == "click_control" and plan.control is None:
-            return Result(False, f"I could not find \u201c{action.target}\u201d in the window")
+            return Result(
+                False,
+                f"I could not find \u201c{action.target}\u201d in the window",
+                code="not_found",
+                where=plan.where,
+                target=action.target,
+            )
         if not self.approval.request(plan):
             return Result(False, f"not approved: {action.describe()}")
         try:
@@ -297,8 +343,25 @@ class Actor:
             ok, reason = verify(plan, before, after)
         self.log.append(f"{action.describe()} -> {'ok' if ok else 'unexpected: ' + reason}")
         if not ok:
-            return Result(False, f"{action.describe()}: {reason}", detail=reason)
-        return Result(True, f"{action.describe()}: done", detail=plan.reason)
+            # It acted and the screen did not agree. Saying which control it
+            # pressed and that nothing changed is the whole useful report.
+            code = "no_change" if action.kind == "click_control" else "failed"
+            return Result(
+                False,
+                f"{action.describe()}: {reason}",
+                detail=reason,
+                code=code,
+                where=plan.where,
+                target=(plan.control.name if plan.control is not None else action.target),
+            )
+        return Result(
+            True,
+            f"{action.describe()}: done",
+            detail=plan.reason,
+            code="done",
+            where=plan.where,
+            target=(plan.control.name if plan.control is not None else action.target),
+        )
 
     def _perform(self, action: Action, plan: Plan) -> bool:
         if action.kind == "focus_window":

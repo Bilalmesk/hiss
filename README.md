@@ -191,7 +191,10 @@ re-record and re-run the calibration, which takes a minute, rather than to trust
 the number more than it deserves.
 
 **The voice, measured.** `scripts/measure_voice.py`, Arabic `kareem-medium`,
-one core:
+one core. **These are synthesis-side numbers.** This machine has no speaker, so
+the time from a decision to the first sound he actually hears also includes his
+sound card's buffer, and nobody has measured that. It is the one number here
+that is still a guess, and it stays a guess until he runs it on his own PC:
 
 | | first sound | everything made | how long it lasts | kept up |
 | the acknowledgement نعم؟ | 55 ms | 55 ms | 0.74 s | 13.6x |
@@ -209,10 +212,18 @@ background at startup. And making a sentence takes a fifth of a second while
 saying it takes three and a half, so audio is streamed to the speaker chunk by
 chunk: the first sound arrives at 230 ms instead of after a second.
 
-One voice, in formal Arabic, on one machine: it reads فصحى well and الدارجة
-poorly, the same split the ears have. Synthesis is also not deterministic - the
-same line comes back a few hundred samples apart from one run to the next -
-which is another reason to keep the acknowledgement rather than remake it.
+**The limit he will notice first.** The voice reads فصحى well and الدارجة
+poorly, the same split the ears have - and الدارجة is what he actually speaks.
+So the thing he would most want to hear back, his own dialect, is the thing this
+voice is worst at. It is here rather than in a footnote because it is the first
+thing he will notice, and it is not fixed by anything in this repository: it
+needs a voice trained on Moroccan Arabic, and the Piper catalogue lists three
+Arabic voices, all of them Jordanian formal Arabic.
+
+Synthesis is also not deterministic: the same line comes back a few hundred
+samples apart from one run to the next. That is a second reason to keep the
+acknowledgement rather than remake it, and it means the line he hears is always
+the same line.
 
 ## Acting on the PC
 
@@ -225,10 +236,58 @@ The three rules, in code with tests:
    afterwards. A plan that did not do what it said stops there.
 3. **Approval ships with the first action.** Safe actions are silent (focus,
    open, read). Typing runs with the Ctrl+Z undo it can actually deliver.
-   Everything else asks, with the reason: a destructive name, an unnamed
-   control, or simply that a click cannot be undone. Approval is a UI event, not
-   something a model can call, and it is bound to the payload, so a changed
-   payload asks again.
+   Everything else asks, with the reason. Approval is a UI event, not something
+   a model can call, and it is bound to the payload, so a changed payload asks
+   again.
+
+![the approval dialog in Arabic](docs/approval-ar.png)
+
+**The three sentences** are the whole interface for that feature, so they are
+written rather than generated, in both languages:
+
+| | English | Arabic |
+| the question | Press "Save" in Untitled - Notepad | سأضغط «Save» في Untitled - Notepad |
+| why it asks (unknown control) | I do not know what this does, and a click cannot be undone. | لا أعرف ماذا يفعل هذا، ولا يمكن التراجع عن الضغط. |
+| why it asks (destructive name) | The button is called "Delete", and that removes something. | الزر اسمه «حذف»، وهذا يزيل شيئًا. |
+| the yes | Press it / Type it / Open it / Bring it forward | اضغطه / اكتبه / افتحه / قدّمه |
+| done | Done: pressed "Save" in Untitled - Notepad. | تم: ضغطت «Save» في Untitled - Notepad. |
+| could not find it | I could not find "Export" in Untitled - Notepad. | لم أجد «Export» في Untitled - Notepad. |
+| pressed, nothing changed | I pressed "Save", but the screen did not change. | ضغطت «Save»، لكن الشاشة لم تتغير. |
+
+Four decisions in that table, each with its reason:
+
+- **The question names the control and the window**, never the mechanism. "A
+  click cannot be undone" describes the app's insides while the person is
+  deciding about their own screen.
+- **The reason names the uncertainty**: it is asking because it does not know
+  what the control does, and the missing undo is the stakes rather than the
+  reason.
+- **The yes carries the verb of the question** - Press it, Type it, Open it,
+  Bring it forward. A button that says "Press it" under a question about typing
+  puts the mechanism back in the sentence.
+- **The could-not-find says where it looked**, because that is what tells him
+  whether the app looked in the wrong place or the button is genuinely gone. A
+  failure that does not say where it looked is a failure he has to investigate.
+
+**Formal Arabic in the interface and the voice; الدارجة only where he writes it
+himself, until there is a voice that can carry the dialect.** That is a decision
+with a measured reason rather than a taste: the voice reads فصحى well and
+الدارجة poorly, so a Darija line would read well and sound wrong. It is written
+down here so the next person does not relitigate it, and so it is obvious what
+would change the answer.
+
+An app name stays in Latin inside the Arabic sentence, because that is what he
+sees on his own screen. Measured rather than assumed: the voice does pronounce
+it - "سأفتح Notepad" phonemises to `n ˈəʊ t p a d` and runs 0.80 s longer than
+"سأفتح" alone - so it is neither skipped nor spelled out letter by letter.
+Whether it sounds right is his ears' question, not this machine's.
+
+The sentence it says out loud is the same one it shows, including for a safe
+action that ran without asking: silence would leave him wondering whether it
+heard him at all.
+
+`scripts/shoot_approval.py` renders the dialog offscreen, which is how the
+screenshots above were made: `--lang ar|en`, `--scene click|type`.
 
 A test runs a plan made only of safe actions and fails if a dialog ever opens,
 so the "press yes without reading" reflex cannot come back when a class is
