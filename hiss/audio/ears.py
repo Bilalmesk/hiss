@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..config import Settings
-from .asr import normalise_digits, strip_tashkeel
+from .asr import collapse_repetition, normalise_digits, strip_tashkeel
 from .capture import CHUNK, SAMPLE_RATE, AudioSource
 from .vad import SileroVad
 
@@ -213,6 +213,7 @@ class EarsPipeline:
         if self.settings.strip_tashkeel:
             text = strip_tashkeel(text)
         text = normalise_digits(text, self.settings.arabic_digits)
+        text = collapse_repetition(text)
         return text.strip()
 
     def flush(self) -> None:

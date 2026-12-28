@@ -82,3 +82,8 @@ def test_hearing_only_the_name_asks_it_to_answer():
 
     worker._heard(Heard("الجو بارد اليوم", "ar", 1.5, 0.1))
     assert len(finals) == 2, "a sentence without the name is not for it"
+
+
+def test_his_own_pronunciation_wakes_it():
+    """He says هيس, which is how it comes back from his voice."""
+    assert WakeWord().match("هيس وش اخبارك") == "وش اخبارك"

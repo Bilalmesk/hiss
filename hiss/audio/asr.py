@@ -33,6 +33,31 @@ _DIGITS = {ord(ch): str(index) for index, ch in enumerate(_ARABIC_INDIC)}
 _DIGITS.update({ord(ch): str(index) for index, ch in enumerate(_EXTENDED_INDIC)})
 
 
+def collapse_repetition(text: str, limit: int = 4) -> str:
+    """Cut a word that the model repeated far too many times.
+
+    Whisper loops on Darija: one real recording produced "مداد" forty times and
+    another "أوه" sixty. A loop is never what was said, and one repeated word
+    says as much as forty, so the run is cut at the limit.
+    """
+    words = text.split()
+    if len(words) < limit * 2:
+        return text
+    out: list[str] = []
+    index = 0
+    while index < len(words):
+        run = 1
+        while index + run < len(words) and words[index + run] == words[index]:
+            run += 1
+        if run > limit:
+            out.extend(words[index : index + limit])
+            index += run
+            continue
+        out.extend(words[index : index + run])
+        index += run
+    return " ".join(out)
+
+
 def normalise_digits(text: str, style: str = "western") -> str:
     """Whisper mixes ٠١٢ and 012 in one line; pick one and keep it."""
     if style == "arabic":

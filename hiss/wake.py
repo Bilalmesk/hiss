@@ -26,7 +26,7 @@ from .audio.asr import strip_tashkeel
 # his are what an English-leaning model writes; هس is how it lands when the
 # vowel is short. Deliberately not حسن: that is his name being misheard, and
 # waking on it would mean waking whenever someone says his name.
-DEFAULT_WAKE_WORDS = ("حس", "هس", "hiss", "his")
+DEFAULT_WAKE_WORDS = ("حس", "هس", "هيس", "hiss", "his")
 
 _ARABIC_DIACRITICS = re.compile("[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]")
 # Arabic punctuation lives inside the block a naive \w test keeps, so ، ؛ ؟

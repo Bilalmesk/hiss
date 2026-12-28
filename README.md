@@ -103,6 +103,49 @@ in the language list rather than hidden. It primes the model with a short
 darija sentence, which nudges vocabulary and does not make a dialect model
 exist. It is unmeasured until there is a recording of him speaking it.
 
+## Measured on his own voice
+
+Bilal recorded 41 seconds: حس three times, then natural Darija about his studies.
+The recording is his voice, so it is not in this repository and never will be;
+`scripts/measure_wake.py` is what turns it into numbers on the machine that has
+it.
+
+**The wake word, at the transcript level.** Twelve utterances were cut by the
+same voice detector the app uses, and each was transcribed and passed to the
+wake-word matcher:
+
+| Run | Name caught | False wakes |
+| --- | --- | --- |
+| whisper `base`, no bias list | 0 of 3 | 0 of 9 |
+| whisper `base`, with the bias list | 2 of 3 | 0 of 9 |
+| whisper `small`, with the bias list | 1 of 3 | 0 of 9 |
+
+Two things follow, and both are uncomfortable. Without the bias list the three
+sayings of his own name come back as "Peace." every time; with it, two of three
+become "Hiss". So the word list is doing the work, and it is not enough: one in
+three is missed, and a wake word that misses one in three is a wake word he
+stops trusting. That is the measurement that justifies a trained acoustic
+model, which needs his voice, not a borrowed word.
+
+**Darija, on the same recording.** Whisper `base` and `small` both fall apart:
+repetition loops (one segment produced "مداد" forty times, another "أوه" sixty),
+one segment came back in Spanish, and the sentence about vocational training
+arrived as "كان قرف تسكويل مهاني تخلصها العام" against "أنا كنقرا في التكوين
+المهني". Cohere nano on the same segments:
+
+- "واش شفيها كي راكم دايرين لاباس بخير الحمد لله معاكم بلال من المغرب" for
+  "هيس وش اخبارك؟ خير الحمد لله، معكم بلال من المغرب"
+- "ونتخرج ون وندير نقدر نكمل باش ندخل السيكل دانجينيور ولا شي حاجه بحال هاكا"
+  for the sentence about finishing the extra year to reach the engineering track
+
+That is a different league: it is the dialect as spoken, not a translation of it,
+and it is the argument for making Cohere nano the Arabic default on a machine
+fast enough to run it live.
+
+Two fixes came straight out of this recording: هيس is now a wake word, because
+that is how his pronunciation comes back, and a repetition guard cuts a word the
+model looped on, since forty copies say no more than four.
+
 ## Acting on the PC
 
 The three rules, in code with tests:
