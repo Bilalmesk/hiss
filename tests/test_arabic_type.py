@@ -37,7 +37,11 @@ def test_a_font_follows_the_script_of_the_string_not_the_setting():
     arabic_in_arabic = theme.content_font("ملف جديد - Notepad", 11)
     assert arabic.pixelSize() == 11
     assert arabic_in_arabic.pixelSize() == 11 + theme.ARABIC_BONUS
-    assert "Arabic" in arabic_in_arabic.family() or "Naskh" in arabic_in_arabic.family()
+    # What was asked for, not what the machine has: CI has no Noto Sans Arabic
+    # and the resolved family there is DejaVu Sans, which is not a bug.
+    requested = " ".join(arabic_in_arabic.families())
+    assert "Arabic" in requested, f"the Arabic face was not requested: {requested}"
+    assert "Arabic" not in " ".join(arabic.families())
     del app
 
 
@@ -148,3 +152,22 @@ def test_a_note_with_no_pixel_size_is_not_drawn_one_pixel_tall():
     assert dialog.model_note.font().pixelSize() > 8, "the note was drawn at a size nobody can read"
     dialog.close()
     del app
+
+
+def test_the_arabic_that_was_read_and_corrected_stays_corrected():
+    """Three corrections that came from reading the render, not from a test.
+
+    They are here so the next edit cannot quietly bring back a word that means
+    the opposite, or a verb that says the audio is being thrown away.
+    """
+    from hiss.ui.settings_text import NOTICE, SETTINGS
+
+    arabic = SETTINGS["ar"]
+    assert "فرّغ" not in arabic["remote_ears"], "فرغ is emptying a container, not sending audio"
+    assert arabic["remote_ears"].startswith("يُرسَل الصوت")
+    assert "بلا مفتاح" in arabic["no_key"], "the double negative read as the opposite of what it means"
+    assert "قرار يخصه" in NOTICE["ar"], "the provider's decision is his own"
+    # The notice says أعلاه with its alef; it was read once as أعله, so the
+    # letters are pinned here rather than the string.
+    fragment = NOTICE["ar"][NOTICE["ar"].index("بالمفتاح") :][:14]
+    assert [hex(ord(c)) for c in fragment][9:14] == ["0x623", "0x639", "0x644", "0x627", "0x647"]
