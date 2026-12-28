@@ -7,3 +7,8 @@ models/
 .pytest_cache/
 screenshots/
 secrets.json
+
+# His voice never goes in a public repo
+voice-note-*.m4a
+voice-note-*.wav
+fixtures/private/
