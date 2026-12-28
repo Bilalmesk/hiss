@@ -12,3 +12,5 @@ secrets.json
 voice-note-*.m4a
 voice-note-*.wav
 fixtures/private/
+# The acoustic wake word, tuned on his voice: it belongs in the data folder.
+wake_calibration.json
