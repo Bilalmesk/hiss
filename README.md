@@ -35,7 +35,10 @@ action states what should happen and the screen is checked afterwards, so a
 click that changed nothing is a failure rather than an assumption.
 
 **A voice.** Piper (MIT), local, Arabic. When it hears its name and nothing
-else, it says نعم؟.
+else, it says نعم؟, and that line is made once when the voice loads and kept in
+memory, so answering its name costs nothing. The model loads once for the whole
+run, and a reply is played as it is made rather than after the last word is
+ready.
 
 **The wake word.** حس, heard in the sound itself. An utterance is compared with
 his own recordings of the name before anything is transcribed: about seven
@@ -186,6 +189,30 @@ it has not been shown to generalise: a different microphone, a cold, or a room
 with more noise in it may move the line. When it does, the answer is to
 re-record and re-run the calibration, which takes a minute, rather than to trust
 the number more than it deserves.
+
+**The voice, measured.** `scripts/measure_voice.py`, Arabic `kareem-medium`,
+one core:
+
+| | first sound | everything made | how long it lasts | kept up |
+| the acknowledgement نعم؟ | 55 ms | 55 ms | 0.74 s | 13.6x |
+| one short sentence | 224 ms | 224 ms | 3.54 s | 15.8x |
+| three sentences | 230 ms | 1077 ms | 16.9 s | 15.7x |
+
+Replaying نعم؟ from memory: **0.00 ms**. Loading the voice: **0.9 s** including
+making that line, once per run. Idle: **0 ms of CPU** over a second of wall
+time, 338 MB resident.
+
+Two of those numbers are the reason the code looks the way it does. Loading
+takes 0.9 s, and it used to happen per reply, so every answer he heard began
+with most of a second of silence; the voice is now loaded once, in the
+background at startup. And making a sentence takes a fifth of a second while
+saying it takes three and a half, so audio is streamed to the speaker chunk by
+chunk: the first sound arrives at 230 ms instead of after a second.
+
+One voice, in formal Arabic, on one machine: it reads فصحى well and الدارجة
+poorly, the same split the ears have. Synthesis is also not deterministic - the
+same line comes back a few hundred samples apart from one run to the next -
+which is another reason to keep the acknowledgement rather than remake it.
 
 ## Acting on the PC
 

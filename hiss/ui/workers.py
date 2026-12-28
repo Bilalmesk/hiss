@@ -7,6 +7,7 @@ the difference between a demo and something you leave open.
 
 from __future__ import annotations
 
+import queue
 import time
 from pathlib import Path
 
@@ -193,32 +194,61 @@ class EarsWorker(QObject):
             self._pipeline.executor.stop()
 
 
-class VoiceWorker(QThread):
-    """The mouth, loaded once and used for short replies.
+class Mouth(QObject):
+    """The voice, loaded once and kept, because loading is the slow part.
 
-    Piper is small enough to keep in memory, and loading it takes a moment, so
-    it is loaded on the first reply rather than at launch: a person who never
-    turns the voice on should not pay for it.
+    Measured on this machine: loading Piper takes 655 ms and 105 MB, making
+    "نعم؟" takes 57 ms, and replaying it from memory takes nothing. Loading the
+    model per reply meant every answer he heard began with two thirds of a
+    second of silence, so the mouth is loaded in the background at startup, the
+    acknowledgement is made then too, and a reply is spoken as it is made rather
+    than after the last word is ready.
     """
 
-    spoken = Signal(str)
+    ready = Signal(float)
+    spoke = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, models_dir, language: str = "ar", text: str = ""):
+    def __init__(self, models_dir, language: str = "ar"):
         super().__init__()
         self.models_dir = models_dir
         self.language = language
-        self.text = text
+        self._voice = None
+        self._queue: queue.Queue[str | None] = queue.Queue()
+        self._running = True
+
+    def say(self, text: str) -> None:
+        """Queue a line. Safe to call from the window's thread."""
+        if text and self._running:
+            self._queue.put(text)
+
+    def stop(self) -> None:
+        self._running = False
+        self._queue.put(None)
+
+    def loaded(self) -> bool:
+        return self._voice is not None
 
     def run(self) -> None:
         try:
             from ..voice import Voice, ensure_voice
 
             path = ensure_voice(self.language, self.models_dir)
-            Voice(path, language=self.language).speak(self.text)
-            self.spoken.emit(self.text)
+            started = time.monotonic()
+            self._voice = Voice(path, language=self.language)
+            self.ready.emit(time.monotonic() - started)
         except Exception as exc:
-            self.failed.emit(str(exc))
+            self.failed.emit(f"voice: {exc}")
+            return
+        while self._running:
+            text = self._queue.get()
+            if text is None or not self._running:
+                return
+            try:
+                self._voice.speak(text)
+                self.spoke.emit(text)
+            except Exception as exc:  # pragma: no cover - device trouble
+                self.failed.emit(f"voice: {exc}")
 
 
 class FrameWorker(QThread):

@@ -23,7 +23,7 @@ from ..screen import reader
 from . import theme
 from .panes import RoomPane, ScreenPane, TranscriptPane
 from .strings import Text
-from .workers import EarsWorker, FrameWorker, RoomWorker, ScreenWorker, VoiceWorker
+from .workers import EarsWorker, FrameWorker, Mouth, RoomWorker, ScreenWorker
 
 
 class MainWindow(QMainWindow):
@@ -69,6 +69,7 @@ class MainWindow(QMainWindow):
 
         self._threads: list[QThread] = []
         self._workers = []
+        self._mouth = None
         if autostart:
             self._start_senses()
 
@@ -224,6 +225,7 @@ class MainWindow(QMainWindow):
         self._workers.append(worker)
 
     def _start_senses(self) -> None:
+        self._start_mouth()
         self._start_ears()
 
         room = RoomWorker(self.settings)
@@ -268,10 +270,18 @@ class MainWindow(QMainWindow):
         from ..voice import ACKNOWLEDGEMENT
 
         language = "ar" if (self.settings.asr_language or "ar").startswith("ar") else "en"
-        self._voice = VoiceWorker(self.settings.models_dir, language, ACKNOWLEDGEMENT[language])
-        self._voice.spoken.connect(lambda text: self.transcript.set_state("speaking"))
-        self._voice.failed.connect(lambda message: self.transcript.set_state("error"))
-        self._voice.start()
+        if self._mouth is not None:
+            self._mouth.say(ACKNOWLEDGEMENT[language])
+
+    def _start_mouth(self) -> None:
+        """Load the voice in the background, so the first نعم؟ has nothing to wait for."""
+        language = "ar" if (self.settings.asr_language or "ar").startswith("ar") else "en"
+        mouth = Mouth(self.settings.models_dir, language)
+        mouth.ready.connect(lambda seconds: self.transcript.set_state("listening"))
+        mouth.spoke.connect(lambda text: self.transcript.set_state("listening"))
+        mouth.failed.connect(lambda message: self.transcript.set_state("error"))
+        self._mouth = mouth
+        self._spawn(mouth)
 
     def _start_ears(self) -> None:
         ears = EarsWorker(self.settings)

@@ -8,8 +8,13 @@ Two honest notes that belong in the code rather than in a promise:
 
 - The Arabic voice is a Jordanian one trained on formal Arabic. It reads فصحى
   well and الدارجة poorly, which is the same split the ears have.
-- Synthesis blocks for a moment per sentence. That is fine for answering him;
-  it would not be fine for reading a book aloud, and that is not what this is.
+- Synthesis runs at about fifteen times real time on one core, so a sentence
+  takes a fifth of a second to make and three and a half seconds to say. What
+  he waits for is the first sound, not the whole sentence, so audio is played
+  as it is made rather than after the last word is ready.
+- The acknowledgement is made once, at load, and kept in memory. "نعم؟" is the
+  line it says most, and it should not cost a synthesis every time he says its
+  name. Measured: 57 ms to make it, 0 ms to replay it.
 """
 
 from __future__ import annotations
@@ -89,15 +94,30 @@ def ensure_voice(language: str, models_dir: Path, on_progress=None) -> Path:
 class Voice:
     """Piper, loaded once, used for short replies."""
 
-    def __init__(self, model_path: Path, language: str = "ar"):
+    def __init__(self, model_path: Path, language: str = "ar", warm: bool = True):
         from piper import PiperVoice
 
         self.language = language
         self.model_path = Path(model_path)
         self.voice = PiperVoice.load(str(self.model_path))
+        self._kept: dict[str, tuple[np.ndarray, int]] = {}
+        if warm:
+            self.keep(ACKNOWLEDGEMENT.get(language, ""))
 
-    def say(self, text: str) -> tuple[np.ndarray, int]:
-        """Audio and its sample rate, ready to hand to the speaker."""
+    def keep(self, text: str) -> bool:
+        """Make this line now and hold it, so saying it later costs nothing."""
+        if not text:
+            return False
+        audio, rate = self._synthesise(text)
+        if audio.size == 0:
+            return False
+        self._kept[text] = (audio, rate)
+        return True
+
+    def kept(self, text: str) -> bool:
+        return text in self._kept
+
+    def _synthesise(self, text: str) -> tuple[np.ndarray, int]:
         chunks = list(self.voice.synthesize(text))
         if not chunks:
             return np.zeros(0, dtype=np.float32), 22050
@@ -105,18 +125,66 @@ class Voice:
         audio = np.concatenate([np.asarray(chunk.audio_float_array, dtype=np.float32) for chunk in chunks])
         return audio, rate
 
-    def speak(self, text: str, device: str | None = None) -> Spoken:
-        """Say it out loud. Blocking, because a reply is short."""
-        started = time.monotonic()
-        audio, rate = self.say(text)
-        if audio.size:
-            try:
-                import sounddevice as sd
+    def say(self, text: str) -> tuple[np.ndarray, int]:
+        """Audio and its sample rate, ready to hand to the speaker."""
+        if text in self._kept:
+            return self._kept[text]
+        return self._synthesise(text)
 
-                sd.play(audio, rate, device=device)
-                sd.wait()
-            except Exception:
-                # No audio device: the reply is still returned, so a caller can
-                # show it rather than pretend it was heard.
-                pass
-        return Spoken(text=text, seconds=time.monotonic() - started, sample_rate=rate, samples=int(audio.size))
+    def stream(self, text: str):
+        """Chunks as they are made, so sound starts on the first sentence.
+
+        A three-sentence reply takes about a second to make and sixteen seconds
+        to say; waiting for all of it would put a second of silence between his
+        question and the answer for no reason.
+        """
+        if text in self._kept:
+            audio, rate = self._kept[text]
+            if audio.size:
+                yield audio, rate
+            return
+        for chunk in self.voice.synthesize(text):
+            piece = getattr(chunk, "audio_float_array", None)
+            if piece is None:
+                continue
+            rate = int(getattr(chunk, "sample_rate", 22050) or 22050)
+            audio = np.asarray(piece, dtype=np.float32)
+            if audio.size:
+                yield audio, rate
+
+    def speak(self, text: str, device: str | None = None) -> Spoken:
+        """Say it out loud, starting on the first chunk. Blocking, because a reply is short."""
+        started = time.monotonic()
+        rate = 22050
+        samples = 0
+        try:
+            import sounddevice as sd
+        except Exception:
+            sd = None
+        if sd is None:
+            # No audio device on this machine: make the audio anyway, so a
+            # caller can show the reply rather than pretend it was heard.
+            audio, rate = self.say(text)
+            return Spoken(
+                text=text, seconds=time.monotonic() - started, sample_rate=rate, samples=int(audio.size)
+            )
+        output = None
+        try:
+            for audio, rate in self.stream(text):
+                if output is None:
+                    output = sd.OutputStream(device=device, samplerate=rate, channels=1, dtype="float32")
+                    output.start()
+                output.write(audio.reshape(-1, 1))
+                samples += int(audio.size)
+        except Exception:
+            # A device that vanished mid-sentence is not worth a crash; the
+            # caller still learns what was said.
+            pass
+        finally:
+            if output is not None:
+                try:
+                    output.stop()
+                    output.close()
+                except Exception:
+                    pass
+        return Spoken(text=text, seconds=time.monotonic() - started, sample_rate=rate, samples=samples)
