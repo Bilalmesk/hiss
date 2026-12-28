@@ -97,3 +97,54 @@ def test_the_window_labels_that_carry_arabic_are_in_his_language():
     assert STRINGS["ar"]["do_it"] != STRINGS["en"]["do_it"]
     assert "focus" in STRINGS["en"]["action_placeholder"]
     del app
+
+
+def test_the_settings_window_says_everything_in_both_languages():
+    """A key present in one language and missing in the other is a bug, not a gap."""
+    from hiss.ui.settings_text import NOTICE, SETTINGS
+
+    english = SETTINGS["en"]
+    arabic = SETTINGS["ar"]
+    assert set(english) == set(arabic), set(english) ^ set(arabic)
+    for key, value in english.items():
+        assert arabic[key].strip(), f"ar is empty for {key}"
+    assert NOTICE["ar"] != NOTICE["en"]
+    assert "خارجي" in NOTICE["ar"]
+
+
+def test_the_settings_window_builds_in_arabic_without_english_leftovers():
+    app = QApplication.instance() or QApplication([])
+    from PySide6.QtWidgets import QLabel, QTabWidget
+
+    from hiss.config import Settings, default_home
+    from hiss.settings_store import SettingsStore
+    from hiss.ui.settings_dialog import SettingsDialog
+    from hiss.ui.strings import Text
+
+    home = default_home()
+    dialog = SettingsDialog(Settings(home=home), SettingsStore(home), Text("ar"))
+    tabs = dialog.findChild(QTabWidget)
+    assert [tabs.tabText(i) for i in range(tabs.count())] == ["الأذن", "النماذج", "الأجهزة", "الخدمة الخارجية"]
+    assert str(dialog.layoutDirection()).endswith("RightToLeft")
+    labels = [label.text() for label in dialog.findChildren(QLabel) if label.text()]
+    for word in ("النموذج", "المحرك", "اللغة", "كلمة التنبيه"):
+        assert word in labels, f"{word} is missing from the Arabic settings window"
+    dialog.close()
+    del app
+
+
+def test_a_note_with_no_pixel_size_is_not_drawn_one_pixel_tall():
+    """A stylesheet font has size -1, and -1 + the bonus is a one-pixel line."""
+    app = QApplication.instance() or QApplication([])
+
+    from hiss.config import Settings, default_home
+    from hiss.settings_store import SettingsStore
+    from hiss.ui.settings_dialog import SettingsDialog
+    from hiss.ui.strings import Text
+
+    home = default_home()
+    dialog = SettingsDialog(Settings(home=home), SettingsStore(home), Text("ar"))
+    dialog._note(dialog.model_note, "ملاحظة")
+    assert dialog.model_note.font().pixelSize() > 8, "the note was drawn at a size nobody can read"
+    dialog.close()
+    del app

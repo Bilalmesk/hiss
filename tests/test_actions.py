@@ -266,3 +266,30 @@ def test_an_arabic_word_it_does_not_know_is_not_guessed_at():
 
     assert parse("اشرب شاي") is None
     assert parse("نظم لي ملفاتي") is None
+
+
+def test_the_darija_forms_that_were_agreed_are_understood():
+    """The words he would actually say, not only the ones a textbook has."""
+    from hiss.actions import parse
+
+    assert parse("فتح notepad").kind == "open_app"
+    assert parse("شوف الشاشة").kind == "read_screen"
+    assert parse("ضغط على Save").target == "Save"
+    assert parse("دق على Save").target == "Save", "دق على is the judgement call: it names one action"
+    assert parse("جيب Notepad").target == "Notepad"
+    assert parse("كتب مرحبا").text == "مرحبا"
+
+
+def test_the_general_darija_verbs_are_refused_on_purpose():
+    """دير and حط name no single action, so they must never reach one.
+
+    This is a test rather than a preference because the helpful-looking change
+    is to map them to the nearest action, and that is the change that presses
+    something he did not ask for.
+    """
+    from hiss.actions import parse
+
+    assert parse("دير شي حاجة") is None
+    assert parse("حط هذا النص") is None, "putting text and moving a window are the same words"
+    assert parse("سير للواجهة") is None
+    assert parse("كليكي على Save") is None, "left out on purpose: not what he would say"

@@ -35,10 +35,10 @@ from PySide6.QtWidgets import (
 from .. import engines
 from ..audio.asr import load_hotwords
 from ..config import Settings
-from ..remote import NOTICE, RemoteModel
+from ..remote import RemoteModel
 from ..secrets import Secret, SecretStore, mask
 from ..settings_store import SettingsStore, Stored
-from . import theme
+from . import settings_text, theme
 
 
 def hotwords_path(settings: Settings) -> Path:
@@ -68,6 +68,9 @@ class DownloadWorker(QThread):
 class SettingsDialog(QDialog):
     def __init__(self, settings: Settings, store: SettingsStore, text, parent=None):
         super().__init__(parent)
+        self.t = settings_text.SettingsText(getattr(text, "lang", "en"))
+        if self.t.rtl:
+            self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.settings = settings
         self.store = store
         self.text = text
@@ -75,28 +78,57 @@ class SettingsDialog(QDialog):
         self._secrets = SecretStore(settings.home)
         self._worker: DownloadWorker | None = None
 
-        self.setWindowTitle("Settings · الإعدادات")
+        self.setWindowTitle(self.t["window"])
         self.setMinimumWidth(760)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 18)
         root.setSpacing(12)
 
-        title = QLabel("Settings")
-        title.setFont(theme.latin_font(18, QFont.Weight.Bold))
+        title = QLabel(self.t["title"])
+        title.setFont(theme.content_font(self.t["title"], 18, QFont.Weight.Bold))
         root.addWidget(title)
 
         tabs = QTabWidget()
-        tabs.addTab(self._ears_tab(), "Ears")
-        tabs.addTab(self._models_tab(), "Models")
-        tabs.addTab(self._devices_tab(), "Devices")
-        tabs.addTab(self._remote_tab(), "Remote")
+        tabs.addTab(self._ears_tab(), self.t["tab_ears"])
+        tabs.addTab(self._models_tab(), self.t["tab_models"])
+        tabs.addTab(self._devices_tab(), self.t["tab_devices"])
+        tabs.addTab(self._remote_tab(), self.t["tab_remote"])
         root.addWidget(tabs, 1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText(self.t["save"])
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(self.t["cancel"])
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
+        # One pass at the end: every widget's font follows the script of its own
+        # text, with the Arabic size bonus, so no label has to be told twice.
+        self._dress()
+
+    def _dress(self) -> None:
+        for widget in self.findChildren(QWidget):
+            text = getattr(widget, "text", None)
+            if not callable(text):
+                continue
+            value = text()
+            if not value or widget.property("dressed"):
+                continue
+            size = widget.font().pixelSize()
+            if size <= 0:
+                continue
+            widget.setFont(theme.content_font(value, size, widget.font().weight()))
+            widget.setProperty("dressed", True)
+
+    def _note(self, widget, value: str) -> None:
+        """A note whose text arrives later: the font has to follow it too."""
+        widget.setText(value)
+        size = widget.font().pixelSize()
+        if size <= 0:
+            # A note styled by the stylesheet has no pixel size of its own, and
+            # asking for a font at size -1 draws a line one pixel tall.
+            size = 12
+        widget.setFont(theme.content_font(value, size, widget.font().weight()))
 
     # -- tabs -------------------------------------------------------------
 
@@ -111,7 +143,7 @@ class SettingsDialog(QDialog):
             self.model.addItem(f"{name}  ·  {engines.CATALOG[name].licence}", name)
         self._select(self.model, self.values.model)
         self.model.currentIndexChanged.connect(self._model_changed)
-        form.addRow(self._label("Model"), self.model)
+        form.addRow(self._label(self.t["model"]), self.model)
 
         self.model_note = QLabel("")
         self.model_note.setObjectName("meta")
@@ -120,13 +152,13 @@ class SettingsDialog(QDialog):
 
         self.engine = QComboBox()
         for value, label in (
-            ("auto", "Automatic: the engine the model needs"),
-            ("whisper", "Whisper, built in (faster-whisper)"),
-            ("midad", "Midad's Arabic engine (transcribe-cli)"),
+            ("auto", self.t["engine_auto"]),
+            ("whisper", self.t["engine_whisper"]),
+            ("midad", self.t["engine_midad"]),
         ):
             self.engine.addItem(label, value)
         self._select(self.engine, self.values.engine)
-        form.addRow(self._label("Engine"), self.engine)
+        form.addRow(self._label(self.t["engine"]), self.engine)
 
         self.engine_note = QLabel("")
         self.engine_note.setObjectName("meta")
@@ -134,19 +166,23 @@ class SettingsDialog(QDialog):
         form.addRow("", self.engine_note)
 
         self.language = QComboBox()
+        arabic = self.t.lang == "ar"
         for value, label, note in engines.LANGUAGES:
+            if arabic:
+                label = engines.language_label_ar(value)
+                note = engines.language_note_ar(value)
             self.language.addItem(f"{label}{('  ·  ' + note) if note else ''}", value)
         self._select(self.language, self.values.language)
-        form.addRow(self._label("Language"), self.language)
+        form.addRow(self._label(self.t["language"]), self.language)
 
-        self.wake = QCheckBox("Only answer sentences that start with حس")
+        self.wake = QCheckBox(self.t["wake_box"])
         self.wake.setChecked(self.values.wake)
-        form.addRow(self._label("Wake word"), self.wake)
+        form.addRow(self._label(self.t["wake"]), self.wake)
 
         self.hotwords = QPlainTextEdit()
         self.hotwords.setPlainText("\n".join(load_hotwords(hotwords_path(self.settings))))
         self.hotwords.setMinimumHeight(150)
-        form.addRow(self._label("Words it should hear"), self.hotwords)
+        form.addRow(self._label(self.t["hotwords"]), self.hotwords)
 
         self.hotwords_count = QLabel("")
         self.hotwords_count.setObjectName("meta")
@@ -164,7 +200,12 @@ class SettingsDialog(QDialog):
         layout.setSpacing(10)
 
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Model", "Size", "Licence", "On disk"])
+        self.table.setHorizontalHeaderLabels(
+            [self.t["col_model"], self.t["col_size"], self.t["col_licence"], self.t["col_disk"]]
+        )
+        self.table.horizontalHeader().setFont(
+            theme.content_font(self.t["col_model"], 11, QFont.Weight.DemiBold)
+        )
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -177,11 +218,11 @@ class SettingsDialog(QDialog):
         self._fill_table()
 
         row = QHBoxLayout()
-        self.download_button = QPushButton("Download")
+        self.download_button = QPushButton(self.t["download"])
         self.download_button.clicked.connect(self._download_selected)
-        self.remove_button = QPushButton("Remove")
+        self.remove_button = QPushButton(self.t["remove"])
         self.remove_button.clicked.connect(self._remove_selected)
-        open_folder = QPushButton("Open folder")
+        open_folder = QPushButton(self.t["open_folder"])
         open_folder.clicked.connect(self._open_models_dir)
         row.addWidget(self.download_button)
         row.addWidget(self.remove_button)
@@ -194,10 +235,7 @@ class SettingsDialog(QDialog):
         self.download_note.setWordWrap(True)
         layout.addWidget(self.download_note)
 
-        note = QLabel(
-            "Models are fetched from the addresses in hiss/engines.py and land in the folder above. "
-            "Nothing is downloaded until you press Download or choose a model that is not there yet."
-        )
+        note = QLabel(self.t["models_note"])
         note.setObjectName("meta")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -211,11 +249,11 @@ class SettingsDialog(QDialog):
 
         self.mic = QComboBox()
         self.mic.setEditable(True)
-        self.mic.addItem("System default", "default")
+        self.mic.addItem(self.t["system_default"], "default")
         for name in self._microphones():
             self.mic.addItem(name, name)
         self._select(self.mic, self.values.mic)
-        form.addRow(self._label("Microphone"), self.mic)
+        form.addRow(self._label(self.t["microphone"]), self.mic)
 
         camera_row = QWidget()
         camera_layout = QHBoxLayout(camera_row)
@@ -223,23 +261,23 @@ class SettingsDialog(QDialog):
         self.camera = QComboBox()
         self.camera.setEditable(True)
         for index in range(4):
-            self.camera.addItem(f"Camera {index}", str(index))
+            self.camera.addItem(self.t.fill("camera_n", index=index), str(index))
         self._select(self.camera, self.values.camera)
-        browse = QPushButton("File...")
+        browse = QPushButton(self.t["file"])
         browse.clicked.connect(self._pick_camera_file)
         camera_layout.addWidget(self.camera, 1)
         camera_layout.addWidget(browse)
-        form.addRow(self._label("Camera"), camera_row)
+        form.addRow(self._label(self.t["camera"]), camera_row)
 
         folder_row = QWidget()
         folder_layout = QHBoxLayout(folder_row)
         folder_layout.setContentsMargins(0, 0, 0, 0)
         self.models_dir = QLineEdit(self.values.models_dir or str(self.settings.models_dir))
-        open_folder = QPushButton("Open")
+        open_folder = QPushButton(self.t["open"])
         open_folder.clicked.connect(self._open_models_dir)
         folder_layout.addWidget(self.models_dir, 1)
         folder_layout.addWidget(open_folder)
-        form.addRow(self._label("Models folder"), folder_row)
+        form.addRow(self._label(self.t["models_folder"]), folder_row)
         return page
 
     def _remote_tab(self) -> QWidget:
@@ -247,10 +285,10 @@ class SettingsDialog(QDialog):
         layout = QVBoxLayout(page)
         layout.setSpacing(10)
 
-        notice = QLabel(NOTICE)
+        notice = QLabel(self.t.notice)
         notice.setWordWrap(True)
         notice.setStyleSheet(f"color: {theme.WARN.name()};")
-        notice.setFont(theme.latin_font(11))
+        notice.setFont(theme.content_font(self.t.notice, 11))
         layout.addWidget(notice)
 
         form = QFormLayout()
@@ -259,32 +297,34 @@ class SettingsDialog(QDialog):
         self.base_url = QLineEdit(existing.base_url if existing else "")
         self.base_url.setPlaceholderText("https://api.example.com/v1")
         self.remote_model = QLineEdit(existing.model if existing else "")
-        self.remote_model.setPlaceholderText("the model name the provider uses")
+        self.remote_model.setPlaceholderText(self.t["model_placeholder"])
         self.api_key = QLineEdit()
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key.setPlaceholderText(
-            f"stored: {mask(existing.key)}" if existing and existing.key else "paste the key here"
+            self.t.fill("stored", mask=mask(existing.key))
+            if existing and existing.key
+            else self.t["paste_key"]
         )
-        self.remote_test = QPushButton("Test")
+        self.remote_test = QPushButton(self.t["test"])
         self.remote_test.clicked.connect(self._test_remote)
         key_row = QWidget()
         key_layout = QHBoxLayout(key_row)
         key_layout.setContentsMargins(0, 0, 0, 0)
         key_layout.addWidget(self.api_key, 1)
         key_layout.addWidget(self.remote_test)
-        form.addRow(self._label("Base URL"), self.base_url)
-        form.addRow(self._label("Model"), self.remote_model)
-        form.addRow(self._label("Key"), key_row)
+        form.addRow(self._label(self.t["base_url"]), self.base_url)
+        form.addRow(self._label(self.t["model"]), self.remote_model)
+        form.addRow(self._label(self.t["key"]), key_row)
         layout.addLayout(form)
 
-        self.remote_ears = QCheckBox("Transcribe through this model instead of the local one")
+        self.remote_ears = QCheckBox(self.t["remote_ears"])
         self.remote_ears.setChecked(self.values.remote_ears)
-        self.remote_eyes = QCheckBox("Let this model look at a camera or screen frame when asked")
+        self.remote_eyes = QCheckBox(self.t["remote_eyes"])
         self.remote_eyes.setChecked(self.values.remote_eyes)
         layout.addWidget(self.remote_ears)
         layout.addWidget(self.remote_eyes)
 
-        self.remote_note = QLabel("No key means nothing is sent anywhere.")
+        self.remote_note = QLabel(self.t["no_key"])
         self.remote_note.setObjectName("meta")
         self.remote_note.setWordWrap(True)
         layout.addWidget(self.remote_note)
@@ -296,15 +336,12 @@ class SettingsDialog(QDialog):
     def _count_hotwords(self) -> None:
         lines = [line for line in self.hotwords.toPlainText().splitlines() if line.strip()]
         visible = 12
-        more = "" if len(lines) <= visible else " The list scrolls: it is longer than the box."
-        self.hotwords_count.setText(
-            f"{len(lines)} words, one per line, each one biasing the transcription towards his names and projects."
-            + more
-        )
+        more = "" if len(lines) <= visible else self.t["hotwords_scrolls"]
+        self._note(self.hotwords_count, self.t.fill("hotwords_count", count=len(lines)) + more)
 
     def _label(self, text: str) -> QLabel:
         label = QLabel(text)
-        label.setFont(theme.latin_font(12, QFont.Weight.DemiBold))
+        label.setFont(theme.content_font(text, 12, QFont.Weight.DemiBold))
         return label
 
     def _select(self, combo: QComboBox, value: str) -> None:
@@ -333,9 +370,9 @@ class SettingsDialog(QDialog):
             self.table.setItem(row, 1, QTableWidgetItem(f"{choice.size_mb} MB"))
             self.table.setItem(row, 2, QTableWidgetItem(choice.licence))
             present = self._model_present(choice)
-            where = "ready" if present else "not downloaded"
+            where = self.t["ready"] if present else self.t["not_downloaded"]
             if present and choice.engine == "whisper" and not (self._model_dir() / choice.filename).exists():
-                where = "ready (in the whisper cache)"
+                where = self.t["ready_in_cache"]
             state = QTableWidgetItem(where)
             if not present:
                 state.setForeground(Qt.GlobalColor.gray)
@@ -352,16 +389,32 @@ class SettingsDialog(QDialog):
         name = self._selected_model()
         choice = engines.CATALOG[name]
         if self._model_present(choice):
-            self.download_note.setText(f"{name} is already here: {self._model_dir() / choice.filename}")
+            self._note(
+                self.download_note,
+                self.t.fill("already_here", name=name, path=self._model_dir() / choice.filename),
+            )
             return
         if not choice.url:
-            self.download_note.setText(f"{name} comes from the whisper package, not from a download: choose it and it fetches itself.")
+            self._note(self.download_note, self.t.fill("from_whisper", name=name))
             return
-        self.download_note.setText(f"fetching {name}...")
+        self._note(self.download_note, self.t.fill("fetching", name=name))
         self._worker = DownloadWorker(choice, self._model_dir())
-        self._worker.progress.connect(lambda pct, detail: self.download_note.setText(f"{name}: {pct}% · {detail}"))
-        self._worker.finished_ok.connect(lambda path: (self.download_note.setText(f"{name} is here: {path}"), self._fill_table()))
-        self._worker.failed.connect(lambda message: self.download_note.setText(f"{name}: {message}"))
+        self._worker.progress.connect(
+            lambda pct, detail: self._note(
+                self.download_note, self.t.fill("fetching_pct", name=name, pct=pct, detail=detail)
+            )
+        )
+        self._worker.finished_ok.connect(
+            lambda path: (
+                self._note(self.download_note, self.t.fill("is_here", name=name, path=path)),
+                self._fill_table(),
+            )
+        )
+        self._worker.failed.connect(
+            lambda message: self._note(
+                self.download_note, self.t.fill("fetching_pct", name=name, pct="!", detail=message)
+            )
+        )
         self._worker.start()
 
     def _remove_selected(self) -> None:
@@ -369,23 +422,26 @@ class SettingsDialog(QDialog):
         choice = engines.CATALOG[name]
         target = self._model_dir() / choice.filename
         if not target.exists():
-            self.download_note.setText(f"{name} is not on this machine, so there is nothing to remove.")
+            self._note(self.download_note, self.t.fill("not_on_machine", name=name))
             return
         try:
             target.unlink()
-            self.download_note.setText(f"removed {target}")
+            self._note(self.download_note, self.t.fill("removed", path=target))
         except Exception as exc:
-            self.download_note.setText(f"could not remove {target}: {exc}")
+            self._note(self.download_note, self.t.fill("could_not_remove", path=target, error=exc))
         self._fill_table()
 
     def _model_changed(self) -> None:
         choice = engines.CATALOG[self.model.currentData()]
         ok, detail = engines.engine_available(choice.engine)
-        self.model_note.setText(
-            f"{choice.note}  ·  {choice.size_mb} MB  ·  {choice.licence}"
-            + ("" if self._model_present(choice) else "  ·  will be fetched on first use")
+        # The catalogue's own note stays in the catalogue's words: it is a fact
+        # about the model, not a sentence the interface is saying.
+        self._note(
+            self.model_note,
+            f"{engines.model_note(choice, self.t.lang)}  ·  {choice.size_mb} MB  ·  {choice.licence}"
+            + ("" if self._model_present(choice) else f"  ·  {self.t['fetched_on_first_use']}"),
         )
-        self.engine_note.setText(("Engine ready: " if ok else "Engine missing: ") + detail)
+        self._note(self.engine_note, (self.t["engine_ready"] if ok else self.t["engine_missing"]) + detail)
         if choice.engine == "midad":
             self._select(self.engine, "midad")
         elif self.engine.currentData() == "midad":
@@ -400,7 +456,7 @@ class SettingsDialog(QDialog):
             return []
 
     def _pick_camera_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Camera file", "", "Video (*.mp4 *.mkv *.mov *.avi)")
+        path, _ = QFileDialog.getOpenFileName(self, self.t["camera_file"], "", self.t["video_files"])
         if path:
             self.camera.setEditText(path)
 
@@ -421,11 +477,13 @@ class SettingsDialog(QDialog):
     def _test_remote(self) -> None:
         secret = self._remote_secret()
         if not secret.key:
-            self.remote_note.setText("no key yet: nothing is sent anywhere until one is saved")
+            self._note(self.remote_note, self.t["no_key_yet"])
             return
-        self.remote_note.setText("sending one small request...")
+        self._note(self.remote_note, self.t["sending"])
         result = RemoteModel(secret).test()
-        self.remote_note.setText(result.detail)
+        # The provider's own answer stays in the provider's words: a translation
+        # of an error he might paste into a support thread helps nobody.
+        self._note(self.remote_note, result.detail)
 
     def _save(self) -> None:
         self.store.save(

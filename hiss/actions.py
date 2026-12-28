@@ -255,18 +255,41 @@ _VERBS = {
 # parser did not understand would be worse than an English hint: it would make
 # the app look broken in the one place he is learning to talk to it.
 _ARABIC_VERBS = {
+    # The five actions in the words he would actually use. Formal Arabic where
+    # the formal word is what people say too (افتح، قرا، كتب، ضغط، جيب), and
+    # Darija where it is not (شوف، دق).
     "ركز": "focus_window",
     "جيب": "focus_window",
     "هات": "focus_window",
     "افتح": "open_app",
+    "فتح": "open_app",
     "اقرا": "read_screen",
     "قرا": "read_screen",
+    "شوف": "read_screen",
     "اضغط": "click_control",
-    "انقر": "click_control",
     "ضغط": "click_control",
+    "انقر": "click_control",
+    # Judgement, not evidence: "دق على" is common for pressing a button and it
+    # names one thing we can do, but this one was added on a judgement call
+    # rather than on a measurement. If a press ever goes somewhere he did not
+    # mean, read this comment first.
+    "دق": "click_control",
     "اكتب": "type_text",
     "كتب": "type_text",
 }
+
+# Deliberately absent, with the reason, because the next person who thinks the
+# parser should be more helpful will otherwise add them:
+#   دير ("do") - the commonest verb in the language, and it names no action we
+#                can perform. Mapping it to the nearest one is the guess this
+#                whole design exists to prevent.
+#   حط ("put") - "حط هذا النص" is typing and "حط النافذة هنا" is moving a
+#                window, which we cannot do. Same three words.
+#   سير ("go") - names nothing here.
+#   حل - right for a door or a bottle, not for opening an app.
+#   كليكي - borrowed from French, and not what a man says when he tells an
+#                assistant to press Save.
+# An unknown verb returns None; a test keeps it that way.
 
 # What Arabic puts between a verb and its object, and what a person types by
 # habit: "اضغط على Save", "ركّز على Notepad".

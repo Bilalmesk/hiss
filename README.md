@@ -247,10 +247,18 @@ title was drawn in the Latin face at 13 px while the English subtitle was drawn
 in the Arabic face. The transcript was already right, at 19 px, which is why it
 is the one surface that did not change.
 
-Still English inside an Arabic interface, and not a size problem: the settings
-dialog, the provider panel inside it, and the notes the platform backend returns
-("no accessibility service on this machine"). Those need translating, not
-re-sizing.
+![the settings window in Arabic](docs/settings-ar.png)
+
+The settings window and the provider panel inside it are in both languages now,
+including the model notes and the language list, because those are the sentences
+he reads while choosing. The model names, sizes, licences and the provider's own
+error text stay as they are: a fact about the thing, or an error he might paste
+into a support thread, is worse translated than left alone.
+
+Still English inside an Arabic interface: the notes the platform backend returns
+("no accessibility service on this machine"). The plan for those is an Arabic
+line plus the original in the diagnostics, rather than a translation that hides
+what the backend actually said.
 
 ## Acting on the PC
 

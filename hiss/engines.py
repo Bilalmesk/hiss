@@ -79,6 +79,55 @@ CATALOG: dict[str, ModelChoice] = {
 
 ORDER = ["cohere-nano", "tiny", "base", "small", "medium"]
 
+# The same notes in Arabic. These are the sentences he reads while choosing a
+# model, so they are not "data about the model" that can stay in English: they
+# are the reason for the choice. The measured numbers stay as numbers.
+NOTE_AR = {
+    "cohere-nano": "العربية: هذا هو الذي يُستعمل. 14 لغة منها العربية والإنجليزية والفرنسية.",
+    "tiny": "الأسرع والأقل دقة: مسودات سريعة، وهو خشن على العربية.",
+    "base": (
+        "الافتراضي، لأنه يواكب الكلام على جهاز بطيء. على مقطعنا العربي أخطأ في 23.8% من الحروف، "
+        "بينما small أخطأ في 4.8%: يُسقط الأسماء ويدمج الكلمات."
+    ),
+    "small": "عربية تُقرأ صحيحة: 4.8% أخطاء حروف على المقطع نفسه، وفي نحو الزمن الحقيقي على نواة واحدة.",
+    "medium": "أفضل جودة، وبطيء على جهاز قديم.",
+}
+
+LABEL_AR = {
+    "auto": "اكتشف اللغة تلقائيًا",
+    "ar": "العربية",
+    "ar-darija": "الدارجة المغربية · Moroccan Arabic",
+    "fr": "الفرنسية",
+    "en": "الإنجليزية",
+    "es": "الإسبانية",
+    "ar-msa": "العربية الفصحى · Arabic, formal",
+}
+
+NOTE_LANGUAGE_AR = {
+    "auto": "",
+    "ar": "يعمل اليوم",
+    "ar-darija": "تجريبي: 30-60% خطأ في الكلمات كما هو",
+    "fr": "يعمل",
+    "en": "يعمل",
+    "es": "يعمل",
+    "ar-msa": "يعمل، وهو ما يجيده المحرك العربي أكثر",
+}
+
+
+def model_note(choice: "ModelChoice", lang: str = "en") -> str:
+    """The note under a model, in the language of the window."""
+    if lang == "ar":
+        return NOTE_AR.get(choice.name, choice.note)
+    return choice.note
+
+
+def language_label_ar(code: str) -> str:
+    return LABEL_AR.get(code, code)
+
+
+def language_note_ar(code: str) -> str:
+    return NOTE_LANGUAGE_AR.get(code, "")
+
 # What each language choice actually means. The honest column is the point:
 # Moroccan Arabic off the shelf is not the same promise as MSA, and a selector
 # that hides that is worse than one that says so.
