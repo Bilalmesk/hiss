@@ -66,10 +66,14 @@ class Sink:
 class EarsPipeline:
     """Turns a stream of 32 ms chunks into finished, punctuated utterances."""
 
-    def __init__(self, vad: SileroVad, asr, settings: Settings, sink: Sink, clock=None, executor=None):
+    def __init__(self, vad: SileroVad, asr, settings: Settings, sink: Sink, clock=None, executor=None, gate=None):
         self.vad = vad
         self.asr = asr
         self.executor = executor
+        # The wake word, decided on the sound before any transcription runs.
+        # Without it every utterance is transcribed, which is what the app does
+        # when the name is off.
+        self.gate = gate
         self.settings = settings
         self.sink = sink
         self.clock = clock or time.monotonic
@@ -132,7 +136,10 @@ class EarsPipeline:
         return audio
 
     def _maybe_partial(self) -> None:
-        if self.asr is None:
+        if self.asr is None or self.gate is not None:
+            # With the acoustic wake word on, a live guess would mean
+            # transcribing speech that may not be for him at all: the whole
+            # point is not to. He gets the answer when the sentence ends.
             return
         audio = self._current_audio()
         seconds = audio.size / SAMPLE_RATE
@@ -179,6 +186,10 @@ class EarsPipeline:
         self._preroll = []
         self._silence = 0
         if voiced_seconds * 1000 < self.settings.min_speech_ms:
+            self.sink.state("listening")
+            return
+        if self.gate is not None and not self.gate(audio):
+            # Not the name. Nothing is transcribed, so nothing is written down.
             self.sink.state("listening")
             return
         if self.executor is not None:

@@ -1,18 +1,17 @@
-"""The wake word: حس.
+"""The wake word: حس, checked in the transcript.
 
-Two ways to hear a wake word, and the honest one is written down here.
+Two ways to hear a wake word, and both are here because they fail differently.
 
-The acoustic way (a small always-on model that fires before Whisper runs) needs
-a model trained on his own pronunciation, and that is a training run, not an
-afternoon. The way that works today, and the one this file implements, listens
-to what Whisper already transcribed: every finished utterance is checked for
-the name, and if it is there, the rest of the sentence is the command. It costs
-nothing extra, it uses the same ears, and it gets his pronunciation right for
-exactly the reason the transcript does.
+The acoustic way (`hiss/wake_acoustic.py`) compares the sound itself against
+his own recordings of the name and runs before any transcription. It is the
+one that works: three sayings of his name, three caught, nothing else in the
+recording caught with them, and it costs about a millisecond.
 
-What it cannot do is hear the name in speech Whisper has not transcribed yet,
-so there is no instant "yes?" before the sentence finishes. That is the reason
-to train the acoustic model later, not a reason to fake it now.
+This file is the transcript way: every finished utterance is checked for the
+name, and if it is there, the rest is the command. It is the fallback when no
+calibration exists, and it is also what strips the name off the front of a
+sentence the acoustic gate has already accepted, because "حس افتح المتصفح"
+must not reach the transcript as a sentence about his name.
 """
 
 from __future__ import annotations

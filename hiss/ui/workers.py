@@ -26,6 +26,7 @@ from ..models import ensure
 from ..screen import reader
 from ..names import correct as correct_names
 from ..wake import WakeWord
+from ..wake_acoustic import load as load_acoustic
 from ..vision.camera import Camera
 from ..vision.detector import Detector
 
@@ -63,6 +64,9 @@ class EarsWorker(QObject):
         self._ears: Ears | None = None
         self._pipeline: EarsPipeline | None = None
         self._wake = WakeWord() if settings.wake else None
+        self._acoustic = None
+        if settings.wake:
+            self._acoustic = load_acoustic(settings.home)
 
     def _engine(self, role: str = "fast"):
         """The engine the chosen model needs, and never a silent substitution."""
@@ -113,15 +117,32 @@ class EarsWorker(QObject):
 
     def _heard(self, heard) -> None:
         """Only sentences that start with the name reach the transcript."""
+        text = heard.text
         if self._wake is not None:
-            command = self._wake.match(heard.text)
-            if command is None:
+            command = self._wake.match(text)
+            if command is not None:
+                if not command.strip():
+                    # He said the name and nothing else: answer him, and leave
+                    # what he said in the transcript.
+                    self.woke.emit()
+                else:
+                    text = command
+            elif self._acoustic is not None:
+                # The sound already carried the name; the transcriber's
+                # spelling of it is not the test any more. What is left is the
+                # command, unless the whole utterance was one short word, which
+                # is the name again.
+                if len(text.split()) <= 1 and len(text.strip()) <= 6:
+                    self.woke.emit()
+                    self.state.emit("listening")
+                    return
+            else:
                 self.state.emit("listening")
                 return
-            if not command.strip():
-                # He said the name and nothing else: answer him.
-                self.woke.emit()
-        text, _ = correct_names(heard.text)
+        if not text.strip():
+            self.state.emit("listening")
+            return
+        text, _ = correct_names(text)
         self.final.emit(text, heard.language, heard.audio_seconds)
 
     def _revised(self, text: str) -> None:
@@ -146,7 +167,14 @@ class EarsWorker(QObject):
                 on_revise=self._revised,
                 on_error=self.failed.emit,
             )
-            pipeline = EarsPipeline(vad, asr, self.settings, sink)
+            if self._wake is not None and self._acoustic is None:
+                self.failed.emit(
+                    "wake word is listening to the transcript: no acoustic calibration yet "
+                    "(scripts/calibrate_wake.py --audio <recording>)"
+                )
+            pipeline = EarsPipeline(
+                vad, asr, self.settings, sink, gate=self._acoustic.is_wake if self._acoustic else None
+            )
             pipeline.executor = AsyncTranscriber(
                 asr, sink, clean=pipeline._clean, accurate=self._accurate_engine(asr)
             )

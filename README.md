@@ -37,8 +37,12 @@ click that changed nothing is a failure rather than an assumption.
 **A voice.** Piper (MIT), local, Arabic. When it hears its name and nothing
 else, it says نعم؟.
 
-**The wake word.** حس, heard in the transcript. The name has to be a whole
-word: أحس and حسن do not wake it.
+**The wake word.** حس, heard in the sound itself. An utterance is compared with
+his own recordings of the name before anything is transcribed: about seven
+milliseconds, and speech that is not the name is never written down. The name
+has to be a whole word, so أحس and حسن do not wake it. With no calibration on
+the machine it falls back to reading the transcript, which is honest about being
+the weaker test.
 
 ## Settings, in the window
 
@@ -146,6 +150,43 @@ Two fixes came straight out of this recording: هيس is now a wake word, becaus
 that is how his pronunciation comes back, and a repetition guard cuts a word the
 model looped on, since forty copies say no more than four.
 
+**The wake word, on the sound instead of the transcript.** `scripts/measure_acoustic_wake.py`
+compares each utterance's mel-cepstrum with the other two recordings of the name
+(leave one out, so nothing is scored against itself) and aligns them in time:
+
+| Utterance | Score (lower is closer to the name) |
+| --- | --- |
+| حس, first | 7.96 |
+| حس, second | 7.96 |
+| حس, third | 10.40 |
+| the nearest thing that is not the name (a 0.67 s remark) | 14.58 |
+| the other eight utterances (2.6 s to 6.2 s of Darija) | 16.5 to 19.1 |
+
+At the threshold the calibration sets, 13.54, all three are caught and none of
+the nine is: 3 of 3 against the transcript's 2 of 3, with the same zero false
+wakes. The number is set three quarters of the way from his name towards the
+nearest other thing he said, which is deliberately generous: the name and the
+command with no pause between them arrives as one utterance, and it scores 11.1
+to 12.9 when spliced from his own clips. A missed name is the failure he would
+feel every time he speaks.
+
+The cost, measured on this machine: **6.7 ms** for one decision including the
+features, against **712 ms** for whisper `base` on the same 0.64 s clip. The
+gate runs before the model, so a sentence that is not for Hiss costs the model
+nothing at all.
+
+`scripts/calibrate_wake.py --audio <recording>` writes that threshold and the
+templates into the data folder, not into this repository: the audio is his, and
+so is anything that could be played back. What is here is the method and the
+numbers.
+
+**What this is not.** Three samples of one word from one person on one
+microphone in one room. It is a threshold tuned on his voice, not a model, and
+it has not been shown to generalise: a different microphone, a cold, or a room
+with more noise in it may move the line. When it does, the answer is to
+re-record and re-run the calibration, which takes a minute, rather than to trust
+the number more than it deserves.
+
 ## Acting on the PC
 
 The three rules, in code with tests:
@@ -195,7 +236,7 @@ Whisper weights. After that it is offline.
 ```bash
 python run.py --model small        # better Arabic, slower
 python run.py --language ar        # stop guessing the language
-python run.py --wake               # only answer sentences that start with حس
+python run.py --wake               # only answer what starts with حس, on the sound if calibrated
 python run.py --ui-lang ar         # interface in Arabic, right to left
 python run.py --mic talk.m4a --camera clip.mp4   # a recording instead of devices
 ```
@@ -228,9 +269,11 @@ with the parity harness as a deliverable rather than a step.
 
 ## What is deliberately not here yet
 
-- An acoustic wake word: the current one listens to the transcript, so it cannot
-  answer before the sentence ends. A trained model needs recordings of him
-  saying his own name.
+- A wake word that generalises. What is here is a threshold tuned on three
+  recordings of his own voice: it separates his name from the rest of that
+  recording cleanly, and nothing more has been shown. A trained detector needs
+  more recordings from him, and a second person to show it is not one voice's
+  fingerprint.
 - Moroccan Arabic as a real dialect model, as opposed to a label and a hint.
 - Anything that leaves the machine by default.
 

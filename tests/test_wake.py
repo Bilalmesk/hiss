@@ -54,7 +54,7 @@ def test_empty_input_is_not_a_wake():
     assert wake.match("   ") is None
 
 
-def test_hearing_only_the_name_asks_it_to_answer():
+def test_hearing_only_the_name_asks_it_to_answer(tmp_path):
     """The first turn of the loop: it hears حس, so it says نعم؟"""
     import os
 
@@ -66,7 +66,9 @@ def test_hearing_only_the_name_asks_it_to_answer():
     from hiss.ui.workers import EarsWorker
 
     QApplication.instance() or QApplication([])
-    worker = EarsWorker(Settings(wake=True))
+    # A temporary data folder: no acoustic calibration, so this is the
+    # transcript path on its own.
+    worker = EarsWorker(Settings(wake=True, home=tmp_path))
     woke: list[int] = []
     finals: list[str] = []
     worker.woke.connect(lambda: woke.append(1))
