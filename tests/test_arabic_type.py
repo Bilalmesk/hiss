@@ -37,11 +37,13 @@ def test_a_font_follows_the_script_of_the_string_not_the_setting():
     arabic_in_arabic = theme.content_font("ملف جديد - Notepad", 11)
     assert arabic.pixelSize() == 11
     assert arabic_in_arabic.pixelSize() == 11 + theme.ARABIC_BONUS
-    # What was asked for, not what the machine has: CI has no Noto Sans Arabic
-    # and the resolved family there is DejaVu Sans, which is not a bug.
-    requested = " ".join(arabic_in_arabic.families())
-    assert "Arabic" in requested, f"the Arabic face was not requested: {requested}"
-    assert "Arabic" not in " ".join(arabic.families())
+    # The decision, not what the machine has installed: CI has no Noto Sans
+    # Arabic, so the stack falls back to DejaVu Sans there. What the code
+    # decides is which stack it asks for, so that is what is checked.
+    assert any("Arabic" in name or "Naskh" in name for name in theme.ARABIC_STACK)
+    assert not any("Arabic" in name or "Naskh" in name for name in theme.LATIN_STACK)
+    assert arabic_in_arabic.families() == theme.arabic_font(13).families()
+    assert arabic.families() == theme.latin_font(11).families()
     del app
 
 
