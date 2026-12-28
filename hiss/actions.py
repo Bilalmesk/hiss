@@ -250,6 +250,44 @@ _VERBS = {
     "type": "type_text",
 }
 
+# The same five verbs in Arabic, because a man who speaks الدارجة reaches for
+# اكتب before he reaches for type. A hint in Arabic that only taught words the
+# parser did not understand would be worse than an English hint: it would make
+# the app look broken in the one place he is learning to talk to it.
+_ARABIC_VERBS = {
+    "ركز": "focus_window",
+    "جيب": "focus_window",
+    "هات": "focus_window",
+    "افتح": "open_app",
+    "اقرا": "read_screen",
+    "قرا": "read_screen",
+    "اضغط": "click_control",
+    "انقر": "click_control",
+    "ضغط": "click_control",
+    "اكتب": "type_text",
+    "كتب": "type_text",
+}
+
+# What Arabic puts between a verb and its object, and what a person types by
+# habit: "اضغط على Save", "ركّز على Notepad".
+_ARABIC_PARTICLES = ("على", "في", "الى")
+
+
+def _fold_arabic(text: str) -> str:
+    """One spelling per letter, so ركّز and ركز and رَكّز are the same verb."""
+    from .audio.asr import strip_tashkeel
+
+    text = strip_tashkeel(text or "")
+    table = {
+        "\u0623": "\u0627",  # أ
+        "\u0625": "\u0627",  # إ
+        "\u0622": "\u0627",  # آ
+        "\u0649": "\u064a",  # ى
+        "\u0629": "\u0647",  # ة
+        "\u0640": "",        # ـ
+    }
+    return "".join(table.get(ch, ch) for ch in text)
+
 
 def parse(text: str) -> Action | None:
     """The five actions, in the words a person would type.
@@ -266,7 +304,17 @@ def parse(text: str) -> Action | None:
     rest = rest.strip()
     kind = _VERBS.get(verb)
     if kind is None:
-        return None
+        folded = _fold_arabic(verb)
+        kind = _ARABIC_VERBS.get(folded)
+        if kind is None:
+            return None
+        # "اضغط على Save" is how a person says it. Typing is the exception:
+        # there the rest is the exact text, and stripping a word out of it would
+        # change what he asked to be written.
+        if kind != "type_text":
+            head, _, tail = rest.partition(" ")
+            if _fold_arabic(head) in {_fold_arabic(word) for word in _ARABIC_PARTICLES}:
+                rest = tail.strip()
     if kind == "read_screen":
         return Action(kind)
     if kind == "type_text":

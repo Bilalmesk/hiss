@@ -29,7 +29,8 @@ guessing.
 CPU.
 
 **Hands.** Five actions, and no more: focus a window, open an app, read the
-screen, click a control by name, type into a field. Every action cites the
+screen, click a control by name, type into a field - in English or in Arabic
+(ركّز، افتح، اقرأ، اضغط، اكتب). Every action cites the
 control from the tree that was read; if it cannot find it, it says so. Every
 action states what should happen and the screen is checked afterwards, so a
 click that changed nothing is a failure rather than an assumption.

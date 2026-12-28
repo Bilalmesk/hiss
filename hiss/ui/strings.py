@@ -38,7 +38,7 @@ STRINGS = {
     "ar": {
         "settings": "الإعدادات",
         "do_it": "نفّذ",
-        "action_placeholder": "ركّز على Notepad   ·   افتح notepad   ·   اقرأ   ·   اضغط Save   ·   اكتب مرحبا",
+        "action_placeholder": "ركّز على Notepad   ·   افتح notepad   ·   اقرأ   ·   اضغط على Save   ·   اكتب مرحبا",
         "ears": "الأذن",
         "ears_ar": "Ears",
         "screen": "الشاشة",

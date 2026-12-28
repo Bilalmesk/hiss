@@ -235,3 +235,34 @@ def test_a_plan_of_safe_actions_never_opens_a_dialog():
     assert actor.run(Action("open_app", target="notepad")).ok
     assert actor.run(Action("read_screen")).ok
     assert asked == [], f"a safe action asked for approval: {asked}"
+
+
+def test_the_five_verbs_work_in_arabic_too():
+    """A hint in Arabic that taught words the parser did not know would be a lie."""
+    from hiss.actions import parse
+
+    assert parse("افتح notepad").kind == "open_app"
+    assert parse("افتح notepad").target == "notepad"
+    assert parse("اقرأ").kind == "read_screen"
+    assert parse("اقرا").kind == "read_screen"
+    assert parse("اضغط على Save").target == "Save", "على is what a person puts between the verb and the object"
+    assert parse("اضغط Save").target == "Save"
+    assert parse("ركّز على Notepad").target == "Notepad", "the shadda must not make it a different word"
+    assert parse("ركز على Notepad").target == "Notepad"
+    assert parse("اكتب مرحبا").kind == "type_text"
+    assert parse("اكتب مرحبا").text == "مرحبا"
+
+
+def test_typing_keeps_the_text_exactly_as_he_said_it():
+    from hiss.actions import parse
+
+    action = parse("اكتب في الحقل مرحبا")
+    assert action.kind == "type_text"
+    assert action.text == "في الحقل مرحبا", "the words to type are not a sentence to be parsed"
+
+
+def test_an_arabic_word_it_does_not_know_is_not_guessed_at():
+    from hiss.actions import parse
+
+    assert parse("اشرب شاي") is None
+    assert parse("نظم لي ملفاتي") is None
