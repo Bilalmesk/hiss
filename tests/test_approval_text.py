@@ -133,3 +133,56 @@ def test_every_sentence_is_present_in_both_languages(lang):
     for key, value in approval_text.APPROVAL["en"].items():
         assert table.get(key), f"{lang} is missing {key}"
         assert table[key] != value or lang == "en" or not value.isascii(), f"{lang} {key} was left in English"
+
+
+def test_the_whole_round_trip_speaks_his_language():
+    """An action through the actor, then the sentence he would hear.
+
+    This is the path the window takes: run it, then say what happened. The
+    sentences are checked against a real Result rather than a hand-made one, so
+    a change in the actor cannot quietly leave the interface saying nothing.
+    """
+    from hiss.actions import Actor, Approval
+    from tests.test_actions import FakeDriver, screen
+
+    before = screen("Untitled - Notepad", ["Save", "Delete"])
+    after = screen("Untitled - Notepad", ["Save", "Delete", "Saved"])
+    driver = FakeDriver([before, after])
+    actor = Actor(driver, Approval(lambda plan: True))
+
+    result = actor.run(Action("click_control", target="Save"))
+    assert result.ok and result.code == "done"
+    assert approval_text.outcome("en", result, actor.last_plan) == (
+        "Done: pressed \u201cSave\u201d in Untitled - Notepad."
+    )
+    assert approval_text.outcome("ar", result, actor.last_plan) == (
+        "تم: ضغطت «Save» في Untitled - Notepad."
+    )
+    assert approval_text.speakable("ar", result, actor.last_plan)
+
+
+def test_a_control_that_is_not_there_says_where_it_looked():
+    from hiss.actions import Actor, Approval
+    from tests.test_actions import FakeDriver, screen
+
+    driver = FakeDriver([screen("Untitled - Notepad", ["Save"])])
+    actor = Actor(driver, Approval(lambda plan: True))
+    result = actor.run(Action("click_control", target="Export"))
+    assert not result.ok and result.code == "not_found"
+    assert approval_text.outcome("ar", result, actor.last_plan) == (
+        "لم أجد «Export» في Untitled - Notepad."
+    )
+
+
+def test_a_click_that_changed_nothing_says_so():
+    from hiss.actions import Actor, Approval
+    from tests.test_actions import FakeDriver, screen
+
+    same = screen("Untitled - Notepad", ["Save"])
+    driver = FakeDriver([same, same])
+    actor = Actor(driver, Approval(lambda plan: True))
+    result = actor.run(Action("click_control", target="Save"))
+    assert not result.ok and result.code == "no_change"
+    assert approval_text.outcome("en", result, actor.last_plan) == (
+        "I pressed \u201cSave\u201d, but the screen did not change."
+    )

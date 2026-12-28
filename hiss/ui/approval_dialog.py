@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..actions import Plan, Safety
+from ..actions import Plan
 from . import approval_text, theme
 
 
@@ -62,7 +62,11 @@ class ApprovalDialog(QDialog):
         # dialog has a hole in it.
 
         headline = wrap(QLabel(approval_text.question(lang, plan)))
-        headline.setFont(font(15, QFont.Weight.DemiBold))
+        # Arabic at the same pixel size is the smaller of the two to read: at
+        # 15 px the hamza on the first word of "سأكتب" disappears into the
+        # letter before it. Two pixels buys legibility where it matters most,
+        # which is the first word of the sentence he has to decide about.
+        headline.setFont(font(17 if lang == "ar" else 15, QFont.Weight.DemiBold))
         root.addWidget(headline)
 
         why = approval_text.reason(lang, plan)
@@ -80,8 +84,10 @@ class ApprovalDialog(QDialog):
         root.addWidget(expectation)
 
         if approval_text.shows_payload(plan):
-            key = "cannot_undo" if plan.safety == Safety.IRREVERSIBLE else "can_undo"
-            what = wrap(QLabel(approval_text._sentence(lang, key)))
+            # The reason above already says the undo story; this label is here
+            # for the words themselves, and a dialog that says "cannot be
+            # undone" twice reads as nervous.
+            what = wrap(QLabel(approval_text._sentence(lang, "payload_type")))
             what.setObjectName("meta")
             what.setFont(font(11))
             root.addWidget(what)

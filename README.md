@@ -249,12 +249,13 @@ written rather than generated, in both languages:
 | the question | Press "Save" in Untitled - Notepad | سأضغط «Save» في Untitled - Notepad |
 | why it asks (unknown control) | I do not know what this does, and a click cannot be undone. | لا أعرف ماذا يفعل هذا، ولا يمكن التراجع عن الضغط. |
 | why it asks (destructive name) | The button is called "Delete", and that removes something. | الزر اسمه «حذف»، وهذا يزيل شيئًا. |
+| the exact words, when typing | This will be typed: | هذا ما سيُكتب: |
 | the yes | Press it / Type it / Open it / Bring it forward | اضغطه / اكتبه / افتحه / قدّمه |
 | done | Done: pressed "Save" in Untitled - Notepad. | تم: ضغطت «Save» في Untitled - Notepad. |
 | could not find it | I could not find "Export" in Untitled - Notepad. | لم أجد «Export» في Untitled - Notepad. |
 | pressed, nothing changed | I pressed "Save", but the screen did not change. | ضغطت «Save»، لكن الشاشة لم تتغير. |
 
-Four decisions in that table, each with its reason:
+Five decisions in that table, each with its reason:
 
 - **The question names the control and the window**, never the mechanism. "A
   click cannot be undone" describes the app's insides while the person is
@@ -265,6 +266,14 @@ Four decisions in that table, each with its reason:
 - **The yes carries the verb of the question** - Press it, Type it, Open it,
   Bring it forward. A button that says "Press it" under a question about typing
   puts the mechanism back in the sentence.
+- **It says the undo story once.** The reason above the words already says
+  typing cannot be undone here, so the label over the words is there for the
+  words: "This will be typed:". A dialog that says the same thing twice reads
+  as nervous, and nervous is the wrong register for something he is meant to
+  trust.
+- **Arabic gets two more pixels than English** in the question, because at the
+  same pixel size Arabic is the smaller of the two to read: at 15 px the hamza
+  on the first word of "سأكتب" disappears into the letter before it.
 - **The could-not-find says where it looked**, because that is what tells him
   whether the app looked in the wrong place or the button is genuinely gone. A
   failure that does not say where it looked is a failure he has to investigate.
