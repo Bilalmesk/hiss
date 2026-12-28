@@ -24,7 +24,7 @@ from .camera_view import CameraView
 
 
 def is_arabic(text: str) -> bool:
-    return any("\u0600" <= ch <= "\u06ff" or "\u0750" <= ch <= "\u077f" for ch in text)
+    return theme.has_arabic(text)
 
 
 class LevelBar(QWidget):
@@ -60,7 +60,7 @@ class LevelBar(QWidget):
 class Chip(QLabel):
     def __init__(self, text: str = "", parent=None):
         super().__init__(text, parent)
-        self.setFont(theme.latin_font(11, QFont.Weight.DemiBold))
+        self.setFont(theme.content_font(text, 11, QFont.Weight.DemiBold))
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.set_state("idle")
 
@@ -93,10 +93,10 @@ class Pane(QFrame):
         header.setSpacing(8)
         self.title_label = QLabel(title)
         self.title_label.setObjectName("paneTitle")
-        self.title_label.setFont(theme.latin_font(13, QFont.Weight.DemiBold))
+        self.title_label.setFont(theme.content_font(title, 13, QFont.Weight.DemiBold))
         self.sub_label = QLabel(subtitle)
         self.sub_label.setObjectName("paneSub")
-        self.sub_label.setFont(theme.arabic_font(12))
+        self.sub_label.setFont(theme.content_font(subtitle, 12))
         header.addWidget(self.title_label)
         header.addWidget(self.sub_label)
         header.addStretch(1)
@@ -125,13 +125,13 @@ class TranscriptPane(Pane):
 
         self.partial = QLabel("")
         self.partial.setWordWrap(True)
-        self.partial.setFont(theme.arabic_font(15))
+        self.partial.setFont(theme.text_font(text.lang, 15))
         self.partial.setStyleSheet(f"color: {theme.MUTED.name()};")
         self.body.addWidget(self.partial, 0)
 
         self._meta = QLabel(text["transcript_empty"])
         self._meta.setObjectName("meta")
-        self._meta.setFont(theme.latin_font(11))
+        self._meta.setFont(theme.content_font(text["transcript_empty"], 11))
         self.body.addWidget(self._meta, 0)
         self._lines: list[dict] = []
 
@@ -140,10 +140,14 @@ class TranscriptPane(Pane):
 
     def set_state(self, state: str) -> None:
         self._chip.setText(self.text.get(state, state))
+        self._chip.setFont(theme.content_font(self._chip.text(), 11, QFont.Weight.DemiBold))
         self._chip.set_state(state)
 
     def set_partial(self, value: str, language: str) -> None:
         self.partial.setText(value)
+        # The live line is whatever he is saying, so its script decides the
+        # font: an Arabic sentence must not be drawn in the Latin face.
+        self.partial.setFont(theme.content_font(value or "ا", 15))
 
     def add_final(self, value: str, language: str, audio_seconds: float = 0.0) -> None:
         self._lines.append({"text": value, "lang": language, "seconds": audio_seconds, "revised": False})
@@ -183,6 +187,7 @@ class TranscriptPane(Pane):
         self.view.verticalScrollBar().setValue(self.view.verticalScrollBar().maximum())
         count = len(self._lines)
         self._meta.setText(f"{count} {self.text['words']}" if count != 1 else f"1 {self.text['word']}")
+        self._meta.setFont(theme.content_font(self._meta.text(), 11))
 
 
 class ScreenPane(Pane):
@@ -190,12 +195,12 @@ class ScreenPane(Pane):
         super().__init__(text["screen"], text["screen_ar"], text, parent)
         self._count = QLabel("")
         self._count.setObjectName("meta")
-        self._count.setFont(theme.latin_font(11))
+        self._count.setFont(theme.text_font(text.lang, 11))
         self.add_header_widget(self._count)
 
         self.window_label = QLabel(text["screen_empty"])
         self.window_label.setObjectName("meta")
-        self.window_label.setFont(theme.latin_font(11))
+        self.window_label.setFont(theme.text_font(text.lang, 11))
         self.window_label.setWordWrap(True)
         self.body.addWidget(self.window_label)
 
@@ -216,12 +221,14 @@ class ScreenPane(Pane):
             self.window_label.setText(snapshot.window)
         elif snapshot.note:
             self.window_label.setText(snapshot.note)
+        # A window title comes from his own screen and may be in either script.
+        self.window_label.setFont(theme.content_font(self.window_label.text(), 11))
         items = []
         for control in snapshot.controls:
             item = QTreeWidgetItem([control.role, control.label])
-            item.setFont(0, theme.latin_font(10))
+            item.setFont(0, theme.content_font(control.role, 10))
             item.setForeground(0, QColor(theme.MUTED))
-            item.setFont(1, theme.arabic_font(12) if is_arabic(control.name) else theme.latin_font(12))
+            item.setFont(1, theme.content_font(control.name, 12))
             if not control.enabled:
                 item.setForeground(1, QColor(theme.MUTED))
             items.append(item)
@@ -232,6 +239,7 @@ class ScreenPane(Pane):
             placeholder.setForeground(1, QColor(theme.MUTED))
             self.tree.addTopLevelItem(placeholder)
         self._count.setText(f"{len(snapshot.controls)} {self.text['controls']}")
+        self._count.setFont(theme.content_font(self._count.text(), 11))
 
 
 class RoomPane(Pane):
@@ -239,7 +247,7 @@ class RoomPane(Pane):
         super().__init__(text["room"], text["room_ar"], text, parent)
         self._stats = QLabel("")
         self._stats.setObjectName("meta")
-        self._stats.setFont(theme.latin_font(11))
+        self._stats.setFont(theme.text_font(text.lang, 11))
         self.add_header_widget(self._stats)
         self.ask = QPushButton("Ask the model about this frame")
         self.ask.setVisible(False)
@@ -250,7 +258,7 @@ class RoomPane(Pane):
         self.answer = QLabel("")
         self.answer.setWordWrap(True)
         self.answer.setObjectName("meta")
-        self.answer.setFont(theme.latin_font(11))
+        self.answer.setFont(theme.text_font(text.lang, 11))
         self.body.addWidget(self.answer, 0)
 
     def set_frame(self, image, boxes) -> None:
@@ -258,6 +266,7 @@ class RoomPane(Pane):
 
     def set_stats(self, fps: float, objects: int) -> None:
         self._stats.setText(f"{fps:4.1f} {self.text['fps']} · {objects} {self.text['objects']}")
+        self._stats.setFont(theme.content_font(self._stats.text(), 11))
 
     def set_note(self, note: str) -> None:
         self.view.set_placeholder(note)

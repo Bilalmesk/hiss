@@ -91,9 +91,10 @@ class MainWindow(QMainWindow):
         header.addSpacing(6)
         header.addWidget(tagline)
         header.addStretch(1)
-        self._settings_button = QPushButton("Settings")
+        self._settings_button = QPushButton(self.text["settings"])
         self._settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._settings_button.clicked.connect(self.open_settings)
+        self._settings_button.setFont(theme.content_font(self.text["settings"], 12))
         self._settings_button.setStyleSheet(
             f"QPushButton {{ background: #141a22; color: {theme.TEXT.name()}; border: 1px solid {theme.LINE.name()};"
             " border-radius: 8px; padding: 5px 12px; }"
@@ -101,7 +102,7 @@ class MainWindow(QMainWindow):
         )
         header.addWidget(self._settings_button)
         local = QLabel(f"● {self.text['local']}")
-        local.setFont(theme.latin_font(11, QFont.Weight.DemiBold))
+        local.setFont(theme.content_font(self.text["local"], 11, QFont.Weight.DemiBold))
         local.setStyleSheet(f"color: {theme.ACCENT.name()};")
         header.addWidget(local)
         return header
@@ -111,9 +112,9 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         row.setSpacing(8)
         self._action_input = QLineEdit()
-        self._action_input.setPlaceholderText(
-            "focus Notepad   ·   open notepad   ·   read   ·   click Save   ·   type hello"
-        )
+        # The verbs themselves stay English, because that is what the parser
+        # understands; the hint around them is in his language.
+        self._action_input.setPlaceholderText(self.text["action_placeholder"])
         self._action_input.setFont(theme.latin_font(12))
         self._action_input.setStyleSheet(
             f"QLineEdit {{ background: #0f141c; border: 1px solid {theme.LINE.name()}; border-radius: 8px;"
@@ -121,7 +122,8 @@ class MainWindow(QMainWindow):
             f"QLineEdit:focus {{ border-color: {theme.ACCENT.name()}; }}"
         )
         self._action_input.returnPressed.connect(self.run_action)
-        self._action_button = QPushButton("Do it")
+        self._action_button = QPushButton(self.text["do_it"])
+        self._action_button.setFont(theme.content_font(self.text["do_it"], 12, QFont.Weight.DemiBold))
         self._action_button.clicked.connect(self.run_action)
         self._action_button.setStyleSheet(
             f"QPushButton {{ background: #0d2b28; color: {theme.ACCENT.name()}; border: 1px solid {theme.ACCENT_DIM.name()};"
@@ -129,7 +131,7 @@ class MainWindow(QMainWindow):
         )
         self._action_note = QLabel("")
         self._action_note.setObjectName("meta")
-        self._action_note.setFont(theme.latin_font(11))
+        self._action_note.setFont(theme.text_font(self.text.lang, 11))
         row.addWidget(self._action_input, 1)
         row.addWidget(self._action_button)
         row.addWidget(self._action_note, 2)

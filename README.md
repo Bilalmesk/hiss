@@ -225,6 +225,32 @@ samples apart from one run to the next. That is a second reason to keep the
 acknowledgement rather than remake it, and it means the line he hears is always
 the same line.
 
+### Arabic at the size it is read
+
+![the window in Arabic](docs/hiss-ar.png)
+
+Arabic is not English at the same pixel size. Noto Sans Arabic measures 32 px of
+line height at 15 px where Noto Sans measures 20, and at 15 px the hamza on the
+first word of "سأكتب" disappears into the letter before it - the mark is there
+when magnified, so the glyph is fine and the size is not.
+
+So the size is decided in one place, `theme.ARABIC_BONUS` (2 px), applied by two
+rules: `text_font(language, size)` where the language is known, and
+`content_font(text, size)` where it is not - a window title from his own screen,
+a control name, a model's answer. Choosing by the script of the string rather
+than by the setting is what fixes the case that was actually wrong: an Arabic
+value inside an English interface used to get the Latin face at the Latin size.
+
+The audit that produced this found the fonts swapped in the panes: the Arabic
+title was drawn in the Latin face at 13 px while the English subtitle was drawn
+in the Arabic face. The transcript was already right, at 19 px, which is why it
+is the one surface that did not change.
+
+Still English inside an Arabic interface, and not a size problem: the settings
+dialog, the provider panel inside it, and the notes the platform backend returns
+("no accessibility service on this machine"). Those need translating, not
+re-sizing.
+
 ## Acting on the PC
 
 The three rules, in code with tests:

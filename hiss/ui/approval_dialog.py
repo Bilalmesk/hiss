@@ -50,9 +50,9 @@ class ApprovalDialog(QDialog):
             return label
 
         def font(size: int, weight=QFont.Weight.Normal):
-            if lang == "ar":
-                return theme.arabic_font(size, weight)
-            return theme.latin_font(size, weight)
+            # The Arabic size bonus lives in one place, so a dialog cannot
+            # quietly pick its own scale.
+            return theme.text_font(lang, size, weight)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 18)
@@ -66,7 +66,7 @@ class ApprovalDialog(QDialog):
         # 15 px the hamza on the first word of "سأكتب" disappears into the
         # letter before it. Two pixels buys legibility where it matters most,
         # which is the first word of the sentence he has to decide about.
-        headline.setFont(font(17 if lang == "ar" else 15, QFont.Weight.DemiBold))
+        headline.setFont(font(15, QFont.Weight.DemiBold))
         root.addWidget(headline)
 
         why = approval_text.reason(lang, plan)

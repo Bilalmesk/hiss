@@ -15,6 +15,14 @@ ACCENT_DIM = QColor("#1f6f68")
 WARN = QColor("#f0a35e")
 BOX = QColor("#4fd1c5")
 
+# Arabic at the same pixel size is the smaller of the two to read. Measured
+# rather than felt: at 15 px the hamza on the first word of "سأكتب" disappears
+# into the letter before it, and the mark is there when magnified - the glyph is
+# fine, the size is not. Two pixels is the difference between reading a sentence
+# and decoding it, so every Arabic string in the interface gets it, in one place
+# rather than per dialog.
+ARABIC_BONUS = 2
+
 LATIN_STACK = ["Segoe UI", "Inter", "Noto Sans", "DejaVu Sans"]
 ARABIC_STACK = ["Segoe UI", "Noto Sans Arabic", "Noto Naskh Arabic", "Amiri", "DejaVu Sans"]
 
@@ -39,6 +47,42 @@ def arabic_font(size: int, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
     font.setPixelSize(size)
     font.setWeight(weight)
     return font
+
+
+# Every block that carries Arabic: the main block, the supplement, and the two
+# presentation-forms ranges, because a window title from another program can
+# arrive with pre-shaped letters in it.
+ARABIC_RANGES = (
+    ("\u0600", "\u06ff"),
+    ("\u0750", "\u077f"),
+    ("\ufb50", "\ufdff"),
+    ("\ufe70", "\ufeff"),
+)
+
+
+def has_arabic(text: str) -> bool:
+    """Is this string written in Arabic? Decides the font, not the setting."""
+    return any(low <= ch <= high for ch in text or "" for low, high in ARABIC_RANGES)
+
+
+def content_font(text: str, size: int, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
+    """The font for a string, chosen by the script the string is in.
+
+    A widget does not know what language its text will be: a window title from
+    his own screen, a control name, a model's answer. Choosing by content means
+    an Arabic value inside an English interface still gets the Arabic face and
+    the Arabic size, which is the case that was wrong before.
+    """
+    if has_arabic(text):
+        return arabic_font(size + ARABIC_BONUS, weight)
+    return latin_font(size, weight)
+
+
+def text_font(language: str | None, size: int, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
+    """The font for a known language, with the Arabic size bonus."""
+    if (language or "").lower().startswith("ar"):
+        return arabic_font(size + ARABIC_BONUS, weight)
+    return latin_font(size, weight)
 
 
 def mono_font(size: int) -> QFont:

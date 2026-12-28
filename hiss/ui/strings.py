@@ -9,6 +9,9 @@ from __future__ import annotations
 
 STRINGS = {
     "en": {
+        "settings": "Settings",
+        "do_it": "Do it",
+        "action_placeholder": "focus Notepad   ·   open notepad   ·   read   ·   click Save   ·   type hello",
         "ears": "Ears",
         "ears_ar": "أذن",
         "screen": "Screen",
@@ -33,6 +36,9 @@ STRINGS = {
         "controls": "controls",
     },
     "ar": {
+        "settings": "الإعدادات",
+        "do_it": "نفّذ",
+        "action_placeholder": "ركّز على Notepad   ·   افتح notepad   ·   اقرأ   ·   اضغط Save   ·   اكتب مرحبا",
         "ears": "الأذن",
         "ears_ar": "Ears",
         "screen": "الشاشة",
