@@ -193,10 +193,13 @@ class SettingsDialog(QDialog):
         form.addRow("", self.model_note)
 
         self.engine = QComboBox()
+        # A combo is a place to choose, not a place to explain: the long form of
+        # each engine lives in the status line under the box, where it has room
+        # to be read as a sentence.
         for value, label in (
-            ("auto", self.t["engine_auto"]),
-            ("whisper", self.t["engine_whisper"]),
-            ("midad", self.t["engine_midad"]),
+            ("auto", self.t["engine_auto_short"]),
+            ("whisper", self.t["engine_whisper_short"]),
+            ("midad", self.t["engine_midad_short"]),
         ):
             self.engine.addItem(label, value)
         self._select(self.engine, self.values.engine)
@@ -490,7 +493,13 @@ class SettingsDialog(QDialog):
             f"{engines.model_note(choice, self.t.lang)}  ·  {choice.size_mb} MB  ·  {choice.licence}"
             + ("" if self._model_present(choice) else f"  ·  {self.t['fetched_on_first_use']}"),
         )
-        self._note(self.engine_note, (self.t["engine_ready"] if ok else self.t["engine_missing"]) + detail)
+        about = {
+            "auto": self.t["engine_auto"],
+            "whisper": self.t["engine_whisper"],
+            "midad": self.t["engine_midad"],
+        }.get(self.engine.currentData() or "", "")
+        status = (self.t["engine_ready"] if ok else self.t["engine_missing"]) + detail
+        self._note(self.engine_note, f"{about}  ·  {status}" if about else status)
         if choice.engine == "midad":
             self._select(self.engine, "midad")
         elif self.engine.currentData() == "midad":

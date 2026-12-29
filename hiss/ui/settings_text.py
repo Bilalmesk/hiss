@@ -20,7 +20,10 @@ SETTINGS = {
         # ears
         "model": "Model",
         "engine": "Engine",
-        "engine_auto": "Automatic: the engine the model needs",
+        "engine_auto": "the engine the model needs",
+        "engine_auto_short": "Automatic",
+        "engine_whisper_short": "Whisper",
+        "engine_midad_short": "Midad",
         "engine_whisper": "Whisper, built in (faster-whisper)",
         "engine_midad": "Midad's Arabic engine (transcribe-cli)",
         "language": "Language",
@@ -108,7 +111,10 @@ SETTINGS = {
         # ears
         "model": "النموذج",
         "engine": "المحرك",
-        "engine_auto": "تلقائي: المحرك الذي يحتاجه النموذج",
+        "engine_auto": "المحرك الذي يحتاجه النموذج",
+        "engine_auto_short": "تلقائي",
+        "engine_whisper_short": "ويسبر",
+        "engine_midad_short": "مداد",
         "engine_whisper": "ويسبر، مدمج (faster-whisper)",
         "engine_midad": "محرك مداد العربي (transcribe-cli)",
         "language": "اللغة",
