@@ -30,6 +30,24 @@ SETTINGS = {
         "hotwords_count": "{count} words, one per line, each one biasing the transcription towards his names and projects.",
         "hotwords_scrolls": " The list scrolls: it is longer than the box.",
         "fetched_on_first_use": "will be fetched on first use",
+        "calibrate": "Calibrate from a recording...",
+        "calibrate_hint": (
+            "Say حس three times at the start, each on its own, then talk normally for ten or twenty "
+            "seconds. On the microphone you will actually use. Nothing of the recording is kept."
+        ),
+        "calibrate_audio": "A recording of his name",
+        "calibrate_audio_filter": "Audio (*.wav *.m4a *.mp3 *.ogg *.flac)",
+        "calibrating": "measuring the recording...",
+        "calibrated": (
+            "{caught} of {total} sayings of the name caught, {false} false wakes in {others} other "
+            "utterances. Threshold {threshold}, with the worst name at {worst} and the nearest other "
+            "at {nearest}."
+        ),
+        "calibrated_badly": (
+            "{caught} of {total} caught, {false} false wakes. The line is not clean on this recording: "
+            "record again somewhere quieter, or say the name more clearly."
+        ),
+        "calibrate_failed": "could not calibrate: {error}",
         "engine_ready": "Engine ready: ",
         "engine_missing": "Engine missing: ",
         # models
@@ -100,6 +118,23 @@ SETTINGS = {
         "hotwords_count": "{count} كلمة، كلمة في كل سطر، كل واحدة تميل بالتفريغ نحو أسمائه ومشاريعه.",
         "hotwords_scrolls": " القائمة تتحرك: أطول من الصندوق.",
         "fetched_on_first_use": "سيُجلب عند أول استخدام",
+        "calibrate": "عاير من تسجيل...",
+        "calibrate_hint": (
+            "قل حس ثلاث مرات في البداية، كل مرة وحدها، ثم تكلم عاديًا عشرين ثانية. "
+            "على الميكروفون الذي ستستعمله فعلًا. لا يُحفظ شيء من التسجيل."
+        ),
+        "calibrate_audio": "تسجيل فيه الاسم",
+        "calibrate_audio_filter": "صوت (*.wav *.m4a *.mp3 *.ogg *.flac)",
+        "calibrating": "أقيس التسجيل...",
+        "calibrated": (
+            "أمسكت {caught} من {total} لفظات للاسم، و{false} إنذارًا خاطئًا في {others} جملة أخرى. "
+            "الحد {threshold}، وأضعف لفظة عند {worst} وأقرب جملة أخرى عند {nearest}."
+        ),
+        "calibrated_badly": (
+            "أمسكت {caught} من {total}، و{false} إنذارًا خاطئًا. الحد غير نظيف على هذا التسجيل: "
+            "سجّل مرة أخرى في مكان أهدأ، أو قل الاسم أوضح."
+        ),
+        "calibrate_failed": "لم أستطع المعايرة: {error}",
         "engine_ready": "المحرك جاهز: ",
         "engine_missing": "المحرك غير موجود: ",
         # models

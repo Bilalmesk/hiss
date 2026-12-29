@@ -116,3 +116,80 @@ def calibrate(clips: list[np.ndarray], threshold: float | None = None) -> Acoust
     """
     templates = [mfcc(clip) for clip in clips if np.asarray(clip).size > 0]
     return AcousticWake(templates=templates, threshold=threshold or DEFAULT_THRESHOLD)
+
+
+@dataclass
+class CalibrationReport:
+    """What happened when his recording was measured, in numbers he can read."""
+
+    names: list[int]
+    lengths: list[float]
+    worst_name: float
+    nearest_other: float
+    threshold: float
+    caught: int
+    total_names: int
+    false_wakes: int
+    total_others: int
+
+    @property
+    def clean(self) -> bool:
+        return self.caught == self.total_names and self.false_wakes == 0
+
+    @property
+    def margin(self) -> float:
+        return self.nearest_other - self.worst_name
+
+
+def calibrate_recording(
+    audio: np.ndarray,
+    vad,
+    max_name_seconds: float = 1.2,
+    max_names: int = 3,
+) -> tuple["AcousticWake", CalibrationReport]:
+    """Cut a recording into utterances, take the short ones at the start as the
+    name, and measure the line against everything else he said.
+
+    The clip describes itself: the sayings of the name come first, each on its
+    own, and whatever he says afterwards is the negative class. No labelling, no
+    second file, and the same counting as the measurement scripts so the numbers
+    can be compared.
+    """
+    from .audio.segment import segment
+
+    spans = segment(audio, vad)
+    if not spans:
+        raise ValueError("no speech found in this recording")
+    clips = [audio[begin:end] for begin, end in spans]
+    lengths = [(end - begin) / 16000 for begin, end in spans]
+    names = [index for index, seconds in enumerate(lengths) if seconds <= max_name_seconds][:max_names]
+    if len(names) < 2:
+        raise ValueError("the name needs to be said at least twice at the start of the recording")
+
+    templates = [mfcc(clips[index]) for index in names]
+    worst_name = 0.0
+    for index in names:
+        others = [template for other, template in zip(names, templates) if other != index]
+        worst_name = max(worst_name, score_probe(others, clips[index]))
+
+    others = [index for index in range(len(clips)) if index not in names]
+    nearest_other = min((score_probe(templates, clips[index]) for index in others), default=float("inf"))
+
+    threshold = pick_threshold(worst_name, nearest_other)
+    wake = AcousticWake(templates=templates, threshold=threshold)
+    # Count with the threshold actually chosen, not with the leave-one-out
+    # templates: what he will live with is the file this writes.
+    caught = sum(1 for index in names if wake.is_wake(clips[index]))
+    false_wakes = sum(1 for index in others if wake.is_wake(clips[index]))
+    report = CalibrationReport(
+        names=names,
+        lengths=lengths,
+        worst_name=worst_name,
+        nearest_other=nearest_other,
+        threshold=threshold,
+        caught=caught,
+        total_names=len(names),
+        false_wakes=false_wakes,
+        total_others=len(others),
+    )
+    return wake, report

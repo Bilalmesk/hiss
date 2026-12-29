@@ -65,6 +65,42 @@ class DownloadWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class CalibrateWorker(QThread):
+    """Measure a recording of his name, off the interface thread.
+
+    It reads the file, cuts it with the app's own detector, builds the templates
+    and writes the calibration into his data folder. The recording itself is
+    never copied anywhere and never kept: what stays is a threshold and some
+    coefficient frames.
+    """
+
+    finished_ok = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, path: Path, models_dir: Path, home: Path, language: str = "ar"):
+        super().__init__()
+        self.path = Path(path)
+        self.models_dir = Path(models_dir)
+        self.home = Path(home)
+        self.language = language
+
+    def run(self) -> None:
+        try:
+            from faster_whisper.audio import decode_audio
+
+            from ..audio.vad import SileroVad
+            from ..models import ensure
+            from ..wake_acoustic import calibrate_recording, save
+
+            audio = decode_audio(str(self.path), sampling_rate=16000)
+            vad = SileroVad(ensure("vad", self.models_dir))
+            wake, report = calibrate_recording(audio, vad)
+            save(self.home, wake)
+            self.finished_ok.emit(report)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class SettingsDialog(QDialog):
     def __init__(self, settings: Settings, store: SettingsStore, text, parent=None):
         super().__init__(parent)
@@ -190,6 +226,13 @@ class SettingsDialog(QDialog):
         form.addRow("", self.hotwords_count)
         self.hotwords.textChanged.connect(self._count_hotwords)
         self._count_hotwords()
+
+        self.calibrate = QPushButton(self.t["calibrate"])
+        self.calibrate.clicked.connect(self._calibrate_wake)
+        self.calibrate_note = QLabel(self.t["calibrate_hint"])
+        self.calibrate_note.setObjectName("meta")
+        self.calibrate_note.setWordWrap(True)
+        form.addRow(self.calibrate, self.calibrate_note)
 
         self._model_changed()
         return page
@@ -446,6 +489,39 @@ class SettingsDialog(QDialog):
             self._select(self.engine, "midad")
         elif self.engine.currentData() == "midad":
             self._select(self.engine, "auto")
+
+    def _calibrate_wake(self) -> None:
+        """His own recording, measured in the app, so a recalibration needs nobody."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, self.t["calibrate_audio"], "", self.t["calibrate_audio_filter"]
+        )
+        if not path:
+            return
+        self._note(self.calibrate_note, self.t["calibrating"])
+        self._calibrate_worker = CalibrateWorker(
+            Path(path), self.settings.models_dir, self.settings.home, self.t.lang
+        )
+        self._calibrate_worker.finished_ok.connect(self._calibrated)
+        self._calibrate_worker.failed.connect(
+            lambda message: self._note(self.calibrate_note, self.t.fill("calibrate_failed", error=message))
+        )
+        self._calibrate_worker.start()
+
+    def _calibrated(self, report) -> None:
+        key = "calibrated" if report.clean else "calibrated_badly"
+        self._note(
+            self.calibrate_note,
+            self.t.fill(
+                key,
+                caught=report.caught,
+                total=report.total_names,
+                false=report.false_wakes,
+                others=report.total_others,
+                threshold=report.threshold,
+                worst=round(report.worst_name, 2),
+                nearest=round(report.nearest_other, 2),
+            ),
+        )
 
     def _microphones(self) -> list[str]:
         try:

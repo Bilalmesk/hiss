@@ -184,6 +184,15 @@ templates into the data folder, not into this repository: the audio is his, and
 so is anything that could be played back. What is here is the method and the
 numbers.
 
+**He can do it himself, without a command line.** Settings → Ears →
+«عاير من تسجيل...» takes a recording, measures it in the app, and says what it
+found: how many sayings of the name it caught, how many other utterances it
+fired on, the threshold, and the two distances it was chosen between. The clip
+describes itself - say حس three times at the start, each on its own, then talk
+normally - so there is nothing to label and no second file. Measured on his own
+41-second note through that button: 0.8 s, 3 of 3 caught, 0 of 9 false wakes,
+threshold 13.54.
+
 **What this is not.** Three samples of one word from one person on one
 microphone in one room. It is a threshold tuned on his voice, not a model, and
 it has not been shown to generalise: a different microphone, a cold, or a room

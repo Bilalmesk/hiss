@@ -172,3 +172,62 @@ def test_gate_sees_the_whole_utterance_not_a_fragment():
     run_utterance(pipeline)
     assert seen and seen[0] > 0
     assert seen[0] % 512 == 0
+
+
+def test_calibration_from_a_recording_counts_like_the_scripts():
+    """The clip describes itself: the name first, everything after is the negative class."""
+    from hiss.wake_acoustic import calibrate_recording
+
+    class Vad:
+        """Speech while there is energy, silence in between."""
+
+        def __call__(self, chunk):
+            return 0.9 if float(np.sqrt(np.mean(np.square(chunk)))) > 0.01 else 0.0
+
+    # 700 ms of silence: the cutter needs 450 ms to close an utterance, and a
+    # test that runs at the edge of that measures the cutter, not the code.
+    silence = np.zeros(int(0.7 * 16000), dtype=np.float32)
+    parts = []
+    for _ in range(3):
+        parts.append(sweep(300, 1200, seconds=0.5))
+        parts.append(silence)
+    parts.append(tone(3000, seconds=1.2))
+    parts.append(silence)
+    parts.append(tone(1800, seconds=1.4))
+    parts.append(silence)
+    audio = np.concatenate(parts)
+
+    wake, report = calibrate_recording(audio, Vad())
+    assert report.names == [0, 1, 2], "the three short utterances at the start are the name"
+    assert report.total_names == 3
+    assert report.caught == 3
+    assert report.total_others >= 2
+    assert report.false_wakes == 0
+    assert report.threshold >= report.worst_name
+    assert len(wake.templates) == 3
+
+
+def test_calibration_says_what_is_missing_instead_of_guessing():
+    from hiss.wake_acoustic import calibrate_recording
+
+    class Silent:
+        def __call__(self, chunk):
+            return 0.0
+
+    with pytest.raises(ValueError):
+        calibrate_recording(np.zeros(16000, dtype=np.float32), Silent())
+
+    class Vad:
+        def __call__(self, chunk):
+            return 0.9 if float(np.sqrt(np.mean(np.square(chunk)))) > 0.01 else 0.0
+
+    one = np.concatenate(
+        [
+            sweep(300, 1200, seconds=0.5),
+            np.zeros(8000, dtype=np.float32),
+            tone(3000, seconds=1.2),
+            np.zeros(8000, dtype=np.float32),
+        ]
+    )
+    with pytest.raises(ValueError):
+        calibrate_recording(one, Vad())
