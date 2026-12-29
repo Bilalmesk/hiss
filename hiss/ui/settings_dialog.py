@@ -107,6 +107,12 @@ class SettingsDialog(QDialog):
         self.t = settings_text.SettingsText(getattr(text, "lang", "en"))
         if self.t.rtl:
             self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        # 13 px rather than 12, and 15 in Arabic. Three times in one evening a
+        # reader at this size took a complete Arabic word for a truncated one -
+        # the hamza in سأكتب, the final ه in أعلاه, the تلقائي in this very combo -
+        # and each time the string was right and the size was not. Controls
+        # inherit this font unless they set their own.
+        self.setFont(theme.text_font(self.t.lang, 13))
         self.settings = settings
         self.store = store
         self.text = text
@@ -384,7 +390,7 @@ class SettingsDialog(QDialog):
 
     def _label(self, text: str) -> QLabel:
         label = QLabel(text)
-        label.setFont(theme.content_font(text, 12, QFont.Weight.DemiBold))
+        label.setFont(theme.content_font(text, 13, QFont.Weight.DemiBold))
         return label
 
     def _select(self, combo: QComboBox, value: str) -> None:
