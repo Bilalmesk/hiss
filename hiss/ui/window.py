@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import sys
 
 from PySide6.QtCore import QThread, Qt, QTimer
@@ -229,8 +231,22 @@ class MainWindow(QMainWindow):
 
     def _spawn(self, worker) -> None:
         thread = QThread(self)
+
+        def start_and_finish() -> None:
+            """Run the worker, then end its thread when it returns.
+
+            Without this the thread's event loop starts *after* run() returns,
+            and a quit() asked for while run() was still going is dropped - so
+            closing the window left a thread running and the process aborted on
+            exit with "QThread: Destroyed while thread is still running".
+            """
+            try:
+                worker.run()
+            finally:
+                thread.quit()
+
         worker.moveToThread(thread)
-        thread.started.connect(worker.run)
+        thread.started.connect(start_and_finish)
         thread.start()
         self._threads.append(thread)
         self._workers.append(worker)
@@ -318,10 +334,24 @@ class MainWindow(QMainWindow):
                 worker.stop()
             except Exception:
                 pass
+        # A bounded wait, not a generous one: a screen backend call can sit in a
+        # D-Bus timeout for twenty seconds, and a window that takes twenty
+        # seconds to close reads as a crash. Whatever has not stopped in a
+        # second and a half is left to the process exit, which main() handles.
+        deadline = time.monotonic() + 1.5
         for thread in self._threads:
             thread.quit()
-            thread.wait(5000)
+            left = max(0.0, deadline - time.monotonic())
+            thread.wait(int(left * 1000))
         super().closeEvent(event)
+
+    def threads_running(self) -> list[str]:
+        """Which worker threads are still alive, by name. For the exit path."""
+        return [
+            type(worker).__name__
+            for worker, thread in zip(self._workers, self._threads)
+            if thread.isRunning()
+        ]
 
 
 def _error_snapshot(message: str):

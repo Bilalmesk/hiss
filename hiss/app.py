@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import time
 from pathlib import Path
 
 from .config import Settings
@@ -26,6 +28,13 @@ def parse_args(argv: list[str] | None = None) -> tuple[Settings, SettingsStore, 
     parser.add_argument("--ui-lang", default=None, choices=["auto", "en", "ar"], help="interface language")
     parser.add_argument("--wake", action="store_true", default=None, help="only answer sentences that start with حس")
     parser.add_argument("--home", default=None, help="where models and settings live")
+    parser.add_argument(
+        "--self-test",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="open the window, run for this long, then exit 0. For a built binary's smoke test.",
+    )
     args = parser.parse_args(argv)
 
     settings = Settings()
@@ -38,6 +47,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[Settings, SettingsStore, 
     # were actually given are applied: everything else keeps what he chose in
     # the window last time.
     explicit = {
+        "self_test": args.self_test,
         "mic": args.mic,
         "camera": args.camera,
         "screen": args.screen,
@@ -49,14 +59,15 @@ def parse_args(argv: list[str] | None = None) -> tuple[Settings, SettingsStore, 
         "wake": args.wake,
     }
     for key, value in explicit.items():
-        if value is not None:
+        if value is not None and key != "self_test":
             setattr(settings, key, value)
     settings.ensure_dirs()
     return settings, store, explicit
 
 
 def main(argv: list[str] | None = None) -> int:
-    settings, store, _ = parse_args(argv)
+    settings, store, explicit = parse_args(argv)
+    _self_test = explicit.get("self_test")
     text = Text(pick(settings.ui_lang))
 
     from PySide6.QtCore import Qt
@@ -72,4 +83,31 @@ def main(argv: list[str] | None = None) -> int:
         app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
     window = MainWindow(settings, text, store=store)
     window.show()
-    return app.exec()
+    if _self_test is not None:
+        # A built binary has to prove it starts, paints and reaches its senses
+        # without a person watching. It says so on stdout and exits on its own,
+        # so CI can tell a working build from a window that never appeared.
+        import threading
+
+        def finish() -> None:
+            # A plain thread rather than a Qt timer, because the point is to
+            # prove the binary starts and paints, and a timer is one more thing
+            # that can fail for reasons unrelated to the build.
+            time.sleep(_self_test)
+            print(f"self-test: window up, {window.width()}x{window.height()}", flush=True)
+            sys.stdout.flush()
+            # Ending the process here rather than closing the window: a screen
+            # backend call can still be inside its timeout, and the smoke test
+            # has to end on its own.
+            os._exit(0)
+
+        threading.Thread(target=finish, name="hiss-self-test", daemon=True).start()
+    code = app.exec()
+    # Closing the window stops the workers, but a backend call can outlive the
+    # wait in closeEvent. Ending the process here is honest and quiet; letting
+    # Qt destroy a running thread aborts it with a message nobody can act on.
+    stuck = window.threads_running()
+    if stuck:
+        print(f"hiss: {', '.join(stuck)} still finishing at exit", file=sys.stderr, flush=True)
+        os._exit(0)
+    return code

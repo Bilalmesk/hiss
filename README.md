@@ -368,6 +368,27 @@ everything stays local.
 - The panel says, where the switch is, that anything sent to a remote model
   leaves this computer.
 
+## The Windows build
+
+Every push builds a folder with `Hiss.exe` in it and attaches it to the CI run as
+**Hiss-windows-x64.zip**. Unzip it anywhere and double-click `Hiss.exe`; there is
+no installer and no Python on the machine. The first run fetches the models it
+needs into `%LOCALAPPDATA%\Hiss`, and says so while it does.
+
+Two things to know before the first click:
+
+- **Windows will warn you.** The exe is not code-signed, so SmartScreen shows
+  "Windows protected your PC". Press **More info**, then **Run anyway**. Signing
+  costs money and is his decision, not a build flag; until then the warning is
+  the honest state of things.
+- **The first run needs a connection** for the models (about 40 MB) and the
+  whisper weights. With no connection it opens anyway and says what it is
+  missing, rather than sitting on a progress bar.
+
+The build is a folder rather than a single file on purpose: a one-file build
+unpacks itself to a temp directory on every launch, which turns the first start
+into seconds of nothing happening on a project whose first rule is speed.
+
 ## Run it
 
 ```bash
